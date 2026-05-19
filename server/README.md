@@ -4,26 +4,25 @@
 > Local speech-recognition server for the Cardputer STT Keyboard.
 
 Slim FastAPI service: принимает WAV по HTTP, возвращает JSON с распознанным
-текстом. Под капотом — `faster-whisper` (CTranslate2). Auth по Bearer-токену.
+текстом. Под капотом — `mlx-whisper` (Apple MLX, Metal). Auth по Bearer-токену.
 Discovery через mDNS.
 
 Slim FastAPI service: accepts a WAV upload, returns JSON with the recognised
-text. Backed by `faster-whisper` (CTranslate2). Bearer-token auth. mDNS
+text. Backed by `mlx-whisper` (Apple MLX, Metal). Bearer-token auth. mDNS
 discovery.
 
 ---
 
 ## Requirements / Требования
 
-- Python **3.11**, 3.12, or 3.13 (3.14 not yet supported by `faster-whisper`).
-- ~2 GB free disk for the `small` model on first download.
-- CUDA-capable GPU is optional — server falls back to CPU+int8 with a warning.
+- **macOS 13+ on Apple Silicon** (M1/M2/M3/M4). MLX is Apple-only.
+- Python **3.11**, 3.12, or 3.13.
+- ~500 MB free disk for the default `large-v3-turbo-q4` model on first
+  download (cached under `~/.cache/huggingface/`).
 
 ---
 
 ## Install
-
-### Linux / macOS
 
 ```sh
 cd server
@@ -31,24 +30,14 @@ cd server
 ```
 
 The script creates `.venv/`, upgrades pip, and installs the package with dev
-extras.
-
-### Windows (PowerShell)
-
-```powershell
-cd server
-.\install.ps1
-```
-
-If you see `running scripts is disabled on this system`, run PowerShell as
-admin and execute `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`.
+extras (`mlx-whisper`, `silero-vad`, `numpy`, FastAPI stack).
 
 ### Manual
 
 ```sh
 cd server
 python3.11 -m venv .venv
-source .venv/bin/activate           # or .venv\Scripts\Activate.ps1 on Windows
+source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
@@ -60,31 +49,29 @@ pip install -e ".[dev]"
 source .venv/bin/activate
 python -m server \
     --token "$(openssl rand -hex 24)" \
-    --model small \
-    --device auto
+    --model large-v3-turbo-q4
 ```
 
-| Flag             | Default     | What it does                                          |
-|------------------|-------------|-------------------------------------------------------|
-| `--token`        | (required)  | Bearer token. Must be ≥ 32 chars.                     |
-| `--model`        | `small`     | `tiny` / `base` / `small` / `medium` / `large-v3`.    |
-| `--device`       | `auto`      | `auto` / `cpu` / `cuda`. (Metal is not supported by CTranslate2 — falls back to CPU+int8.) |
-| `--compute-type` | auto        | `int8` / `int8_float16` / `float16` / `float32`.      |
-| `--host`         | `0.0.0.0`   | Bind address.                                         |
-| `--port`         | `9000`      | TCP port.                                             |
-| `--no-vad`       | (off)       | Disable faster-whisper's VAD silence trimmer.         |
-| `--no-mdns`      | (off)       | Disable mDNS service announce.                        |
-| `--config`       | —           | Path to a YAML file. CLI flags override YAML keys.    |
-| `--log-level`    | `info`      | `debug` / `info` / `warning` / `error`.               |
+| Flag             | Default              | What it does                                          |
+|------------------|----------------------|-------------------------------------------------------|
+| `--token`        | (required)           | Bearer token. Must be ≥ 32 chars.                     |
+| `--model`        | `large-v3-turbo-q4`  | `tiny` / `base` / `small` / `medium` / `large-v3` / `large-v3-turbo` / `large-v3-turbo-q4`. |
+| `--host`         | `0.0.0.0`            | Bind address.                                         |
+| `--port`         | `9000`               | TCP port.                                             |
+| `--no-vad`       | (off)                | Disable silero-vad silence pre-filter.                |
+| `--no-mdns`      | (off)                | Disable mDNS service announce.                        |
+| `--config`       | —                    | Path to a YAML file. CLI flags override YAML keys.    |
+| `--log-level`    | `info`               | `debug` / `info` / `warning` / `error`.               |
+
+Model runs on Metal automatically — no `--device` flag is needed (and none
+is accepted; MLX is Apple-only).
 
 You can also set `CARDPUTER_STT_TOKEN=...` instead of `--token`.
 
 Example YAML config:
 
 ```yaml
-model: medium
-device: cuda
-compute_type: float16
+model: large-v3-turbo-q4
 token: "32-char-or-longer-token-here-abcdef"
 port: 9000
 vad_filter: true
@@ -116,7 +103,7 @@ Response 200:
       "text": "распознанный текст",
       "language": "ru",
       "duration_ms": 1234,
-      "model": "small"
+      "model": "large-v3-turbo-q4"
     }
 
 Errors:
@@ -151,11 +138,7 @@ The Cardputer firmware (stage 4.3) uses this to auto-discover the server. To
 test from your laptop:
 
 ```sh
-# macOS
 dns-sd -B _cardputer-stt._tcp .
-
-# Linux (avahi-utils)
-avahi-browse -t _cardputer-stt._tcp
 ```
 
 ---
@@ -166,11 +149,11 @@ Every transcription line includes Real-Time Factor (RTF =
 `inference_seconds / audio_seconds`):
 
 ```
-2026-05-19 16:42:10 INFO server.transcribe :: transcribe duration_ms=1820 inference_ms=540 rtf=0.30 language=ru len=42
+2026-05-20 16:42:10 INFO server.transcribe :: transcribe duration_ms=1820 inference_ms=180 rtf=0.10 language=ru len=42
 ```
 
-RTF < 1.0 means faster than real-time. If your RTF stays above 1.0, switch
-to a smaller model or enable GPU.
+RTF < 1.0 means faster than real-time. On Apple Silicon with
+`large-v3-turbo-q4` you should see RTF ~ 0.1–0.2.
 
 ---
 
@@ -187,20 +170,18 @@ CI runs the same trio on every push to `server/**` — see
 `.github/workflows/server-ci.yml`.
 
 The fake transcriber in `tests/conftest.py` mimics the real interface, so
-tests don't need to download a Whisper model.
+tests don't need to download a Whisper model or have MLX installed.
 
 ---
 
 ## Service install (optional)
 
-The TZ flags these as optional / out-of-scope for v1, but examples:
+The TZ flags these as optional / out-of-scope for v1, but example:
 
-- **systemd**: a unit at `/etc/systemd/system/cardputer-stt.service`
-  with `ExecStart=/path/to/.venv/bin/python -m server --token ...`.
-- **launchd** (macOS): a plist in `~/Library/LaunchAgents/`.
-- **Windows**: wrap with [NSSM](https://nssm.cc/) or run a Scheduled Task.
+- **launchd** (macOS): a plist in `~/Library/LaunchAgents/` with
+  `ProgramArguments` pointing at `.venv/bin/python -m server --token ...`.
 
-These aren't shipped — add them on the host that runs the server.
+Not shipped — add it on the host that runs the server.
 
 ---
 
@@ -210,11 +191,9 @@ These aren't shipped — add them on the host that runs the server.
   server's `--token`. Re-run the AP config form on the device.
 - **400 "wrong rate"**: firmware sent a non-16 kHz WAV — check the I2S
   config in `firmware/include/config.h`.
-- **CUDA not detected** on Windows: `install.ps1` falls back to CPU+int8
-  automatically; you can force it with `--device cuda --compute-type float16`
-  once you've installed the CUDA runtime separately.
-- **`zeroconf` Permission denied** on Linux: ensure UDP port 5353 isn't
-  blocked by the firewall.
+- **`mlx` import error**: you're not on Apple Silicon. MLX is macOS-only.
+- **`zeroconf` Permission denied**: ensure UDP port 5353 isn't blocked by
+  the firewall (System Settings → Network → Firewall).
 
 ---
 

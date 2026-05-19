@@ -26,7 +26,7 @@ TEST_TOKEN = "x" * 32  # min length per ServerConfig.validate()
 @dataclass
 class FakeTranscriber:
     model_name: str = "tiny"
-    device: str = "cpu"
+    device: str = "metal"
     canned_text: str = "привет, это тест"
     canned_language: str = "ru"
 

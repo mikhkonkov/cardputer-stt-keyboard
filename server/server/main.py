@@ -79,8 +79,6 @@ def create_app(
         if state["transcriber"] is None:
             state["transcriber"] = Transcriber(
                 model_name=config.model,
-                device=config.device,
-                compute_type=config.compute_type,
                 vad_filter=config.vad_filter,
             )
         try:
@@ -128,7 +126,7 @@ def create_app(
         t: TranscriberProtocol | None = state["transcriber"]
         return InfoResponse(
             model=t.model_name if t else config.model,
-            device=t.device if t else config.device,
+            device=t.device if t else "metal",
             version=__version__,
         )
 
@@ -151,8 +149,8 @@ def create_app(
         except WavValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        # Serialise inference: faster-whisper isn't safe to call concurrently
-        # on the same model instance.
+        # Serialise inference: mlx-whisper holds per-process model state that
+        # is not safe to overlap across requests.
         async with state["lock"]:
             result = await asyncio.to_thread(t.transcribe, wav_bytes, language)
 

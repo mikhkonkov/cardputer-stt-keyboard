@@ -41,14 +41,12 @@ def test_yaml_config(tmp_path, monkeypatch) -> None:
     yml = tmp_path / "cfg.yaml"
     yml.write_text(
         "model: base\n"
-        "device: cpu\n"
         f"token: {'c' * 36}\n"
         "port: 9100\n",
         encoding="utf-8",
     )
     cfg = load_config(["--config", str(yml)])
     assert cfg.model == "base"
-    assert cfg.device == "cpu"
     assert cfg.port == 9100
     assert cfg.token == "c" * 36
 

@@ -13,11 +13,14 @@ from typing import Literal
 
 import yaml
 
-Device = Literal["auto", "cpu", "cuda", "metal"]
-ComputeType = Literal["int8", "int8_float16", "float16", "float32"]
 ModelName = Literal[
     "tiny", "base", "small", "medium",
-    "large-v3", "large-v3-turbo", "distil-large-v3",
+    "large-v3", "large-v3-turbo", "large-v3-turbo-q4",
+]
+
+MODEL_CHOICES: list[str] = [
+    "tiny", "base", "small", "medium",
+    "large-v3", "large-v3-turbo", "large-v3-turbo-q4",
 ]
 
 MIN_TOKEN_LEN = 32
@@ -27,9 +30,7 @@ MIN_TOKEN_LEN = 32
 class ServerConfig:
     """Resolved server configuration."""
 
-    model: ModelName = "small"
-    device: Device = "auto"
-    compute_type: ComputeType | None = None
+    model: ModelName = "large-v3-turbo-q4"
     token: str = ""
     host: str = "0.0.0.0"
     port: int = 9000
@@ -56,17 +57,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, help="Path to YAML config file.")
     parser.add_argument(
         "--model",
-        choices=[
-            "tiny", "base", "small", "medium",
-            "large-v3", "large-v3-turbo", "distil-large-v3",
-        ],
-        help="Whisper model size. Default: small.",
-    )
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "metal"])
-    parser.add_argument(
-        "--compute-type",
-        choices=["int8", "int8_float16", "float16", "float32"],
-        help="CTranslate2 compute type. Defaults: int8 on CPU, float16 on GPU.",
+        choices=MODEL_CHOICES,
+        help="Whisper model. Default: large-v3-turbo-q4.",
     )
     parser.add_argument(
         "--token",
@@ -75,7 +67,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
-    parser.add_argument("--no-vad", action="store_true", help="Disable VAD filter.")
+    parser.add_argument("--no-vad", action="store_true", help="Disable silero-vad pre-filter.")
     parser.add_argument("--no-mdns", action="store_true", help="Disable mDNS announce.")
     parser.add_argument(
         "--log-level",
@@ -97,9 +89,7 @@ def load_config(argv: list[str] | None = None) -> ServerConfig:
     token = args.token or os.environ.get("CARDPUTER_STT_TOKEN") or base.get("token", "")
 
     cfg = ServerConfig(
-        model=args.model or base.get("model", "small"),
-        device=args.device or base.get("device", "auto"),
-        compute_type=args.compute_type or base.get("compute_type"),
+        model=args.model or base.get("model", "large-v3-turbo-q4"),
         token=token,
         host=args.host or base.get("host", "0.0.0.0"),
         port=args.port or base.get("port", 9000),

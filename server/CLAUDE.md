@@ -7,17 +7,18 @@ See the repo-root `../CLAUDE.md` for cross-cutting rules.
 ## Project
 
 Local STT HTTP server. Accepts a WAV upload, transcribes via
-`faster-whisper`, returns JSON `{ text, language, duration_ms, model }`.
+`mlx-whisper`, returns JSON `{ text, language, duration_ms, model }`.
 
-Designed to run on the user's machine — no cloud, no telemetry.
+Designed to run on the user's macOS machine — no cloud, no telemetry.
 
 ## Stack
 
 | Layer       | Choice                            |
 |-------------|-----------------------------------|
-| Runtime     | Python 3.11+                      |
+| Runtime     | Python 3.11+ on macOS / Apple Silicon |
 | HTTP        | FastAPI + uvicorn                 |
-| STT         | faster-whisper (CTranslate2)      |
+| STT         | mlx-whisper (Apple MLX, Metal)    |
+| VAD         | silero-vad                        |
 | Upload      | python-multipart                  |
 | Discovery   | zeroconf                          |
 | Lint/format | ruff + black                      |
@@ -42,8 +43,8 @@ WAV must be PCM 16-bit mono 16 kHz, length 0.3–30 s. Anything else → 400.
    metadata (RTF, duration, model). Avoid PII in logs.
 4. **RTF in every transcription log line.** `(inference_seconds /
    audio_seconds)`. Lets the user gauge whether their hardware is enough.
-5. **Cross-platform.** Win 10+, macOS 13+, Ubuntu 22.04+. No path
-   assumptions. `pathlib.Path`, not `os.path` strings.
+5. **macOS-only.** Apple Silicon required (MLX is Metal-only). No
+   Windows / Linux compatibility. Use `pathlib.Path`, not `os.path` strings.
 
 ## Conventions
 
@@ -55,7 +56,7 @@ WAV must be PCM 16-bit mono 16 kHz, length 0.3–30 s. Anything else → 400.
 ## Run
 
 ```bash
-python -m server --model small --device auto --token "$(openssl rand -hex 24)"
+python -m server --model large-v3-turbo-q4 --token "$(openssl rand -hex 24)"
 ```
 
 CLI options live in `server/config.py`.

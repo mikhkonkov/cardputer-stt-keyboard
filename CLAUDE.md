@@ -6,14 +6,14 @@ Guidance for Claude Code when working in this repository.
 
 **Cardputer STT Keyboard** — M5Stack Cardputer ADV (ESP32-S3) acts as a BLE
 HID keyboard that records voice (push-to-talk), POSTs WAV to a local
-faster-whisper server, and types the recognised text into the host via BLE.
+mlx-whisper server, and types the recognised text into the host via BLE.
 
 Local STT server eliminates cloud dependence and gives zero per-use cost.
 
 Two independent components:
 
 - `firmware/` — PlatformIO project, Arduino-ESP32, C++17.
-- `server/`   — Python 3.11+, FastAPI + faster-whisper.
+- `server/`   — Python 3.11+ on macOS / Apple Silicon, FastAPI + mlx-whisper.
 
 See `tz.md` for the full spec (Russian).
 
@@ -24,7 +24,7 @@ See `tz.md` for the full spec (Russian).
 | Firmware  | PlatformIO + Arduino-ESP32 + M5Cardputer      | Cardputer-native ecosystem          |
 | BLE HID   | NimBLE-Arduino                                | Lower RAM than ESP32-BLE-Keyboard   |
 | Server    | FastAPI + uvicorn                             | Async, simple, typed                |
-| STT       | faster-whisper (CTranslate2)                  | ~4x faster than openai-whisper, CUDA/Metal/CPU |
+| STT       | mlx-whisper (Apple MLX, Metal)                | Native Apple-Silicon inference, ~5x faster than faster-whisper on CPU |
 | Discovery | zeroconf (`_cardputer-stt._tcp.local.`)       | No manual IP entry                  |
 
 ## Hard rules
@@ -76,13 +76,12 @@ See `tz.md` for the full spec (Russian).
     ├── pyproject.toml
     ├── server/
     │   ├── main.py                    # FastAPI app
-    │   ├── transcribe.py              # faster-whisper wrapper
+    │   ├── transcribe.py              # mlx-whisper wrapper
     │   ├── auth.py
     │   ├── mdns.py
     │   └── config.py
     ├── tests/
-    ├── install.sh
-    └── install.ps1
+    └── install.sh
 ```
 
 ## Build / run

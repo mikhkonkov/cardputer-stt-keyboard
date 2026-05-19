@@ -11,11 +11,11 @@
 ```
 ┌─────────────────────┐       WiFi/HTTPS         ┌──────────────────────┐
 │  Cardputer ADV      │  ──────────────────────► │  Локальный сервер    │
-│  (ESP32-S3)         │   POST /transcribe       │  (PC/Mac/Linux)      │
+│  (ESP32-S3)         │   POST /transcribe       │  (macOS, Apple Silicon)│
 │                     │   (WAV-файл, 16kHz)      │                      │
 │  • I2S микрофон     │                          │  • FastAPI           │
-│  • PTT-клавиша      │  ◄─────────────────────  │  • faster-whisper    │
-│  • LCD статус       │   { "text": "..." }      │  • CUDA/CPU          │
+│  • PTT-клавиша      │  ◄─────────────────────  │  • mlx-whisper       │
+│  • LCD статус       │   { "text": "..." }      │  • Metal (MLX)       │
 │  • BLE HID          │                          │                      │
 └─────────┬───────────┘                          └──────────────────────┘
           │ BLE HID Keyboard
@@ -84,13 +84,13 @@
 
 ### 3.2 Локальный STT-сервер
 
-**Платформа:** Python 3.11+. Кроссплатформенно (Windows/macOS/Linux).
+**Платформа:** Python 3.11+ на macOS 13+ (Apple Silicon). MLX — Apple-only, поэтому Windows/Linux вне рамок.
 
 **Основные зависимости:**
 - `fastapi` + `uvicorn` — HTTP-сервер.
-- `faster-whisper` (на базе CTranslate2) — рекомендуемый STT-движок. Быстрее `openai-whisper` в 4× на CPU, поддерживает CUDA/Metal.
+- `mlx-whisper` (Apple MLX, Metal) — рекомендуемый STT-движок. На Apple Silicon в ~5× быстрее `faster-whisper` на CPU+int8, потому что инференс идёт нативно на Metal.
+- `silero-vad` — предварительный VAD-фильтр (у `mlx-whisper` встроенного VAD нет).
 - `python-multipart` — приём загружаемых файлов.
-- Альтернатива (опционально, по флагу `--engine`): `whisper.cpp` через subprocess или Python-биндинги.
 
 **Эндпоинты:**
 
@@ -115,33 +115,33 @@ POST /transcribe
 
 GET /health
   Response: 200 OK
-    { "status": "ok", "model_loaded": true, "device": "cuda" }
+    { "status": "ok", "model_loaded": true, "device": "metal" }
 
 GET /info
   Response: 200 OK
-    { "model": "small", "device": "cuda", "version": "1.0.0" }
+    { "model": "large-v3-turbo-q4", "device": "metal", "version": "1.0.0" }
 ```
 
 **Конфигурация (CLI или config.yaml):**
-- `--model` — `tiny`, `base`, `small`, `medium`, `large-v3` (по умолчанию `small` для русского — оптимум скорость/качество).
-- `--device` — `auto`, `cpu`, `cuda`, `metal`.
-- `--compute-type` — `int8`, `float16`, `float32` (на CPU — `int8`).
+- `--model` — `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo`, `large-v3-turbo-q4` (по умолчанию `large-v3-turbo-q4` — оптимум скорость/качество на Apple Silicon).
 - `--token` — строка авторизации, обязательная.
 - `--port` — по умолчанию 9000.
 - `--host` — по умолчанию `0.0.0.0`.
-- `--vad-filter` — включить VAD-фильтр faster-whisper (отрезает паузы), по умолчанию `true`.
+- `--no-vad` — отключить предварительный silero-vad (по умолчанию включён).
+
+Флагов `--device` / `--compute-type` нет: MLX автоматически использует Metal на Apple Silicon.
 
 **Запуск:**
 ```bash
-python server.py --model small --device auto --token mysecret123
+python -m server --model large-v3-turbo-q4 --token mysecret123
 ```
 
 **Дополнительно:**
 - mDNS-анонс (`zeroconf`) сервиса `_cardputer-stt._tcp.local.` на указанном порту — Cardputer сможет находить сервер автоматически без ручного ввода IP.
 - Логирование запросов (timestamp, длительность аудио, время инференса, RTF).
-- При первом запуске — автозагрузка модели через faster-whisper API.
-- Установочный скрипт `install.sh` / `install.ps1` для настройки venv и установки зависимостей.
-- Опционально: systemd unit / launchd plist / Windows Service-обёртка (NSSM) — отдельным README-разделом, не обязательно реализовывать.
+- При первом запуске — автозагрузка модели с Hugging Face (`mlx-community/whisper-*`) в `~/.cache/huggingface/`.
+- Установочный скрипт `install.sh` для настройки venv и установки зависимостей.
+- Опционально: launchd plist для macOS — отдельным README-разделом, не обязательно реализовывать.
 
 ## 4. Протокол и форматы
 
@@ -194,7 +194,7 @@ python server.py --model small --device auto --token mysecret123
 - **Энергопотребление:** Cardputer должен жить от штатного аккумулятора 1400 mAh ≥ 4 часа активного использования (запись 10% времени).
 - **Безопасность:** обязательная авторизация по токену. Токен ≥ 32 символа. В режиме настройки точка доступа защищена паролем (генерируется случайно при первом запуске, печатается на экране).
 - **Совместимость прошивки:** ESP32-S3 с PSRAM (стандарт для Cardputer ADV).
-- **Совместимость сервера:** Python 3.11/3.12, Windows 10+/macOS 13+/Ubuntu 22.04+.
+- **Совместимость сервера:** Python 3.11/3.12/3.13, macOS 13+ на Apple Silicon (MLX — Apple-only).
 
 ## 7. Структура репозитория
 
@@ -217,14 +217,13 @@ cardputer-stt-keyboard/
 │   ├── server/
 │   │   ├── __init__.py
 │   │   ├── main.py                    # FastAPI app
-│   │   ├── transcribe.py              # обёртка над faster-whisper
+│   │   ├── transcribe.py              # обёртка над mlx-whisper
 │   │   ├── auth.py
 │   │   └── mdns.py
 │   ├── tests/
 │   │   ├── test_api.py
 │   │   └── fixtures/sample_ru.wav
 │   ├── install.sh
-│   ├── install.ps1
 │   └── README.md
 ├── docs/
 │   ├── architecture.md
@@ -238,7 +237,7 @@ cardputer-stt-keyboard/
 
 **Этап 1 — Сервер (1–2 дня):**
 1. Скелет FastAPI с эндпоинтами `/health`, `/info`, `/transcribe`.
-2. Интеграция faster-whisper, загрузка модели при старте.
+2. Интеграция mlx-whisper (+ silero-vad), загрузка модели при старте.
 3. Авторизация по Bearer-токену.
 4. Логирование, обработка ошибок.
 5. Тесты на pytest с фикстурой WAV (русская и английская фраза).
@@ -287,7 +286,7 @@ cardputer-stt-keyboard/
 | HID не печатает кириллицу на Linux | Документировать: пользователь должен иметь системную раскладку RU. Поддержать как минимум `ru-jcuken` (Windows и macOS используют её же физически). |
 | Самоподписанный TLS не валидируется на ESP32 | По умолчанию принимать самоподписанный сертификат (документировать как осознанный trade-off для локальной сети). Альтернатива — генерировать корневой сертификат и прошивать его в NVS. |
 | Питание не тянет пиковые токи (WiFi+BLE+I2S одновременно) | Не активировать BLE-передачу одновременно с WiFi TX. При жалобах — рекомендовать внешний BAT-модуль M5. |
-| faster-whisper не находит CUDA на Windows | В install.ps1 проверка наличия CUDA, fallback на CPU+int8 с warning'ом. |
+| MLX недоступен на Intel Mac / не-Apple-Silicon | Сервер падает на импорте `mlx_whisper`. Документируем требование Apple Silicon (M1+) и macOS 13+. |
 
 ## 11. Что вне рамок ТЗ
 

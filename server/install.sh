@@ -16,9 +16,9 @@ fi
 
 ver=$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 case "$ver" in
-    3.11|3.12|3.13) ;;
+    3.11|3.12|3.13|3.14) ;;
     *)
-        echo "Error: need Python 3.11+ (got $ver). Set PYTHON to a newer interpreter." >&2
+        echo "Error: need Python 3.11–3.14 (got $ver). Set PYTHON to a supported interpreter." >&2
         exit 1
         ;;
 esac

@@ -25,10 +25,9 @@ def main() -> int:
     _configure_logging(cfg.log_level)
     log = logging.getLogger("server")
     log.info(
-        "Cardputer STT server v%s | model=%s device=%s port=%d",
+        "Cardputer STT server v%s | model=%s device=metal port=%d",
         __version__,
         cfg.model,
-        cfg.device,
         cfg.port,
     )
 

@@ -19,11 +19,11 @@ it via BLE HID into your laptop / phone. No cloud API, no subscriptions.
 ```
 ┌─────────────────────┐    WiFi / HTTPS         ┌──────────────────────┐
 │  Cardputer ADV      │  ─────────────────────► │  Local server        │
-│  (ESP32-S3)         │   POST /transcribe       │  (PC / Mac / Linux)  │
+│  (ESP32-S3)         │   POST /transcribe       │  (macOS / Apple Si)  │
 │                     │   (WAV, 16 kHz)          │                      │
 │  • I2S mic          │                          │  • FastAPI           │
-│  • PTT key          │  ◄─────────────────────  │  • faster-whisper    │
-│  • LCD status       │   { "text": "..." }      │  • CUDA / Metal / CPU│
+│  • PTT key          │  ◄─────────────────────  │  • mlx-whisper       │
+│  • LCD status       │   { "text": "..." }      │  • Metal (MLX)       │
 │  • BLE HID          │                          │                      │
 └─────────┬───────────┘                          └──────────────────────┘
           │ BLE HID Keyboard
@@ -37,7 +37,7 @@ it via BLE HID into your laptop / phone. No cloud API, no subscriptions.
 ## Компоненты / Components
 
 - [`firmware/`](firmware/) — прошивка для Cardputer ADV (PlatformIO, Arduino-ESP32).
-- [`server/`](server/) — FastAPI + faster-whisper (Python 3.11+, кроссплатформенно).
+- [`server/`](server/) — FastAPI + mlx-whisper (Python 3.11+ на macOS / Apple Silicon).
 - [`docs/`](docs/) — flashing, server setup, RU-layout tables, troubleshooting.
 
 ## Quick start
@@ -46,9 +46,8 @@ it via BLE HID into your laptop / phone. No cloud API, no subscriptions.
 
 ```sh
 cd server
-./install.sh                       # Linux / macOS
-# install.ps1 для Windows
-python -m server --token "$(openssl rand -hex 24)" --model small
+./install.sh                       # macOS (Apple Silicon)
+python -m server --token "$(openssl rand -hex 24)" --model large-v3-turbo-q4
 ```
 
 The server prints its URL and token on first run. Note them down.
@@ -88,7 +87,7 @@ typed into the focused field.
 |-------------------------------------------|------------------------------------------------|
 | [`docs/architecture.md`](docs/architecture.md)         | Детальная архитектура                          |
 | [`docs/flashing.md`](docs/flashing.md)                 | Прошивка Cardputer ADV                         |
-| [`docs/server-setup.md`](docs/server-setup.md)         | Установка сервера на Win / macOS / Linux       |
+| [`docs/server-setup.md`](docs/server-setup.md)         | Установка сервера на macOS / Apple Silicon     |
 | [`docs/ru-layout.md`](docs/ru-layout.md)               | Таблицы HID-кодов для русской раскладки        |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md)   | Частые проблемы                                |
 | [`tz.md`](tz.md)                                       | Полное ТЗ (ru)                                 |

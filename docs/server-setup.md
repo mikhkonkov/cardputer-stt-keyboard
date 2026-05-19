@@ -2,5 +2,5 @@
 
 > Stub. Populated in stage 1.
 
-Per-OS install instructions (Linux, macOS, Windows), CUDA / Metal /
-CPU-int8 selection, systemd / launchd / NSSM service wrappers.
+macOS / Apple Silicon install (MLX is Apple-only), launchd service wrapper.
+See [`server/README.md`](../server/README.md) for the canonical instructions.
