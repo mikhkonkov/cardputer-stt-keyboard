@@ -1,0 +1,568 @@
+// App.cpp — top-level state machine.
+//
+// Phases are strictly sequential to keep WiFi TX and BLE TX from overlapping
+// (tz.md § 10). Each tick() runs at most one transition + one render.
+
+#include "app/App.h"
+
+#include <Arduino.h>
+#include <M5Cardputer.h>
+#include <NimBLEDevice.h>
+
+#include "audio/WavBuilder.h"
+#include "config.h"
+#include "ui/Theme.h"
+
+namespace app {
+
+namespace {
+constexpr uint32_t kFrameBudgetMs = 16;  // ~60 FPS cap
+
+// Cardputer hardware revs disagree on whether Esc surfaces as a dedicated
+// flag (`del`) or as 0x1B inside the `word` vector. Accept both.
+bool escFromState_(const Keyboard_Class::KeysState& ks) {
+    if (ks.del) return true;
+    for (char c : ks.word) if (c == 0x1B) return true;
+    return false;
+}
+}
+
+void App::begin() {
+    Serial.println("[app] canvas");
+    canvas_ = new M5Canvas(&M5Cardputer.Display);
+    canvas_->setColorDepth(config::kCanvasDepth);
+    canvas_->createSprite(config::kScreenWidth, config::kScreenHeight);
+    canvas_->setTextWrap(true);
+
+    Serial.println("[app] nvs");
+    nvs_.begin();
+    cfg_ = nvs_.load();
+
+    // Do NOT pre-init NimBLE here. Empirical result on this build
+    // (Arduino-ESP32 2.0.16 + NimBLE-Arduino 1.4 + ESP32-S3): having the
+    // BT controller up makes WiFi.begin stall on WL_IDLE for the full
+    // timeout — the WiFi driver event loop never gets scheduled past
+    // initial IDLE. Solution: only one stack up at a time. ConfigAp boot
+    // path initialises NimBLE for provisioning (no WiFi); WifiConnecting
+    // boot path connects WiFi first, then initialises NimBLE for HID.
+    Serial.printf("[app] heap free=%u largest=%u\n",
+                  (unsigned)ESP.getFreeHeap(),
+                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+
+    // Ring placement strategy:
+    //   1. Try PSRAM at the full configured size (30 s clip + pre-roll).
+    //   2. If PSRAM is absent / full, fall back to internal SRAM but cap
+    //      the buffer so NimBLE pairing has ~50 KB of heap to play with
+    //      after WiFi + HID stacks come up.
+    {
+        const size_t want = config::kAudioRingBytes;
+        constexpr size_t kInternalRingCapBytes = 32 * 1024;  // ~1 s @ 16k/16/mono
+        const size_t floor_bytes =
+            (size_t)config::kAudioSampleRate * config::kAudioMinClipMs / 1000
+            * (config::kAudioBitsPerSample / 8) * config::kAudioChannels;
+        Serial.printf("[app] ring target=%u floor=%u psram_free=%u\n",
+                      (unsigned)want, (unsigned)floor_bytes,
+                      (unsigned)ESP.getFreePsram());
+
+        if (ring_.allocatePsram(want)) {
+            Serial.printf("[app] ring in PSRAM cap=%u\n",
+                          (unsigned)ring_.capacity());
+        } else {
+            const size_t internalWant =
+                want < kInternalRingCapBytes ? want : kInternalRingCapBytes;
+            size_t tryBytes = internalWant;
+            while (tryBytes >= floor_bytes && !ring_.allocateInternal(tryBytes)) {
+                tryBytes /= 2;
+            }
+            Serial.printf("[app] ring in internal SRAM cap=%u\n",
+                          (unsigned)ring_.capacity());
+        }
+        if (ring_.capacity() == 0) {
+            showError(String("Audio buf alloc failed (free=")
+                      + String(ESP.getFreeHeap()) + ")");
+            enter(State::Error);
+            return;
+        }
+    }
+    Serial.println("[app] mic.begin");
+    if (!mic_.begin(ring_)) {
+        showError("I2S init failed");
+        enter(State::Error);
+        return;
+    }
+    Serial.printf("[app] mic.begin OK heap=%u\n", (unsigned)ESP.getFreeHeap());
+
+    // BLE init is deferred until after WiFi-STA is up. On ESP32-S3 the
+    // shared WiFi/BLE controller cannot run softAP + NimBLE simultaneously
+    // — bringing up softAP after BLE-controller init null-derefs inside
+    // `ieee80211_hostap_attach`. We init NimBLE only on the path that
+    // leads to Idle (after successful STA connect), which is also where
+    // BLE actually matters.
+
+    enter(State::Boot);
+}
+
+void App::tick() {
+    const uint32_t now = millis();
+    if (now - lastTickMs_ < kFrameBudgetMs) return;
+    lastTickMs_ = now;
+
+    M5Cardputer.update();
+
+    switch (state_) {
+        case State::Boot:           tickBoot(); break;
+        case State::WifiConnecting: tickWifiConnecting(); break;
+        case State::ConfigAp:       tickConfigAp(); break;
+        case State::Idle:           tickIdle(); break;
+        case State::Recording:      tickRecording(); break;
+        case State::Uploading:      tickUploading(); break;
+        case State::Typing:         tickTranscriptShow(); break;
+        case State::Settings:       tickSettings(); break;
+        case State::Error:          tickError(); break;
+        default:                    break;
+    }
+
+    canvas_->pushSprite(0, 0);
+}
+
+void App::enter(State s) {
+    state_ = s;
+    stateEnteredMs_ = millis();
+}
+
+// ----- State handlers ---------------------------------------------------
+
+void App::tickBoot() {
+    renderBoot();
+    // 600 ms of splash, then transition.
+    if (millis() - stateEnteredMs_ < 600) return;
+
+    if (!cfg_.hasWifi() || !cfg_.hasServer()) {
+        enter(State::ConfigAp);
+        return;
+    }
+    enter(State::WifiConnecting);
+}
+
+void App::tickConfigAp() {
+    if (!bleInited_) {
+        Serial.println("[app] ble standalone provisioner");
+        // No HID in this state: macOS doesn't try to bond as a keyboard
+        // during setup, which avoids the GATT-discovery stall we hit when
+        // HID + custom services coexisted in NimBLE-Arduino 1.4.
+        prov_.beginStandalone(String(config::kDefaultBleName));
+        bleInited_ = true;
+        Serial.printf("[app] provisioning ready heap=%u\n",
+                      (unsigned)ESP.getFreeHeap());
+    }
+    renderConfigAp();
+    if (prov_.tick(nvs_)) {
+        // Persisted; reboot so a clean boot picks up the new config.
+        delay(500);
+        ESP.restart();
+    }
+}
+
+void App::tickWifiConnecting() {
+    renderBoot();  // re-use splash with a connecting hint
+    canvas_->setTextColor(ui::kDimColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Connecting WiFi...",
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight - 24);
+
+    const auto rc = wifi_.connect(cfg_.wifiSsid,
+                                  cfg_.wifiPass,
+                                  config::kWifiConnectTimeoutMs);
+    if (rc != net::WifiResult::Ok) {
+        // ESP32-S3 WiFi/BLE coex doesn't survive an init-fail-deinit-init
+        // sequence within the same boot — `esp_bt_controller_enable`
+        // aborts in `coex_core_enable`. Cheapest fix: wipe the bad creds
+        // and restart. The next clean boot goes straight to ConfigBle and
+        // brings up NimBLE on a fresh radio.
+        showError("WiFi failed - rebooting to setup");
+        cfg_.wifiSsid = "";
+        cfg_.wifiPass = "";
+        nvs_.save(cfg_);
+        renderError();
+        canvas_->pushSprite(0, 0);
+        delay(2000);
+        ESP.restart();
+    }
+    {
+        // Best-effort: if a server is advertising on the LAN, prefer that
+        // URL over the manually-configured one. Doesn't persist; user's
+        // saved URL stays in NVS as the fallback.
+        const String discovered = mdns_.discover(1500);
+        if (discovered.length()) cfg_.serverUrl = discovered;
+
+        if (!bleInited_) {
+            Serial.println("[app] ble.begin (post-wifi)");
+            kbd_.begin(cfg_.bleName.length()
+                       ? cfg_.bleName
+                       : String(config::kDefaultBleName));
+            bleInited_ = true;
+            Serial.printf("[app] ble.begin OK heap=%u\n",
+                          (unsigned)ESP.getFreeHeap());
+        }
+
+        enter(State::Idle);
+    }
+}
+
+void App::tickIdle() {
+    renderIdle();
+
+    // Esc 2s hold opens Settings.
+    const auto ks = M5Cardputer.Keyboard.keysState();
+    if (escFromState_(ks)) {
+        if (!escWasDown_) {
+            escWasDown_ = true;
+            escDownAt_ = millis();
+        } else if (millis() - escDownAt_ >= config::kSettingsHoldMs) {
+            escWasDown_ = false;
+            settingsCursor_ = 0;
+            enter(State::Settings);
+            return;
+        }
+    } else {
+        escWasDown_ = false;
+    }
+
+    if (pttHeld()) {
+        if (!ensureRingAllocated()) {
+            enter(State::Error);
+            return;
+        }
+        ring_.reset();
+        mic_.start();
+        recStartedMs_ = millis();
+        enter(State::Recording);
+    }
+}
+
+bool App::ensureRingAllocated() {
+    if (ring_.capacity() > 0) return true;
+    constexpr size_t kInternalRingCapBytes = 32 * 1024;
+    const size_t want = config::kAudioRingBytes;
+    const size_t floor_bytes =
+        (size_t)config::kAudioSampleRate * config::kAudioMinClipMs / 1000
+        * (config::kAudioBitsPerSample / 8) * config::kAudioChannels;
+    if (!ring_.allocatePsram(want)) {
+        size_t tryBytes = want < kInternalRingCapBytes ? want : kInternalRingCapBytes;
+        while (tryBytes >= floor_bytes && !ring_.allocateInternal(tryBytes)) {
+            tryBytes /= 2;
+        }
+    }
+    if (ring_.capacity() == 0) {
+        showError(String("Ring alloc fail free=") + String(ESP.getFreeHeap()));
+        return false;
+    }
+    return true;
+}
+
+void App::tickRecording() {
+    lastVuLevel_ = mic_.peakLevel();
+    renderRecording();
+
+    const uint32_t elapsed = millis() - recStartedMs_;
+    const bool maxedOut = elapsed >= (uint32_t)config::kAudioMaxClipMs;
+    if (!pttHeld() || maxedOut) {
+        mic_.stop();
+        if (elapsed < (uint32_t)config::kAudioMinClipMs) {
+            showError("Recording too short");
+            enter(State::Error);
+            return;
+        }
+        enter(State::Uploading);
+    }
+}
+
+void App::tickUploading() {
+    renderUploading();
+    // Run the (blocking) HTTP call once on entry.
+    if (millis() - stateEnteredMs_ < 50) return;
+
+    if (!finalisePcmAndTranscribe()) {
+        enter(State::Error);
+        return;
+    }
+    enter(State::Typing);
+}
+
+void App::tickTranscriptShow() {
+    renderTranscript();
+    // On first tick after entering Typing, do the actual BLE HID burst.
+    // This serialises BLE TX after WiFi POST has fully completed.
+    if (!typedThisCycle_) {
+        typedThisCycle_ = true;
+        if (kbd_.isConnected() && lastText_.length()) {
+            const layout::Id id = layout::parse(cfg_.layout);
+            layout::typeString(kbd_, id, lastText_);
+        }
+    }
+    if (millis() - stateEnteredMs_ > config::kTranscriptShowMs) {
+        typedThisCycle_ = false;
+        enter(State::Idle);
+    }
+}
+
+void App::tickError() {
+    renderError();
+    if (millis() - stateEnteredMs_ > 3000) {
+        enter(State::Idle);
+    }
+}
+
+void App::tickSettings() {
+    renderSettings();
+    if (!M5Cardputer.Keyboard.isChange()) return;
+    if (!M5Cardputer.Keyboard.isPressed()) return;
+    const auto ks = M5Cardputer.Keyboard.keysState();
+
+    auto cycleLang = [&]() {
+        if (cfg_.language == "ru")   cfg_.language = "en";
+        else if (cfg_.language == "en") cfg_.language = "auto";
+        else cfg_.language = "ru";
+        nvs_.save(cfg_);
+    };
+
+    for (char c : ks.word) {
+        if (c == ';') { settingsCursor_ = (settingsCursor_ + 2) % 3; return; }
+        if (c == '.') { settingsCursor_ = (settingsCursor_ + 1) % 3; return; }
+    }
+    if (ks.enter) {
+        switch (settingsCursor_) {
+            case 0: cycleLang(); break;
+            case 1: nvs_.clear(); delay(200); ESP.restart(); break;
+            case 2: ESP.restart(); break;
+        }
+        return;
+    }
+    if (escFromState_(ks)) {  // Esc closes
+        enter(State::Idle);
+    }
+}
+
+// ----- Pipeline ---------------------------------------------------------
+
+bool App::finalisePcmAndTranscribe() {
+    if (ring_.size() == 0) {
+        showError("No audio captured");
+        return false;
+    }
+    // SttClient assembles the multipart body directly from the ring buffer
+    // and frees the ring once the snapshot is consumed — peak memory is
+    // just the multipart body, not (ring + WAV + body) like the old path.
+    const auto result = stt_.transcribe(cfg_.serverUrl,
+                                        cfg_.authToken,
+                                        cfg_.language,
+                                        ring_);
+
+    if (result.error != net::SttError::None) {
+        String detail = String(net::sttErrorName(result.error));
+        if (result.httpStatus > 0) detail += " (" + String(result.httpStatus) + ")";
+        if (result.errorDetail.length()) detail += ": " + result.errorDetail;
+        showError(detail);
+        return false;
+    }
+
+    onTranscriptReady(result);
+    return true;
+}
+
+void App::onTranscriptReady(const net::SttResult& result) {
+    lastText_ = result.text;
+    // Stage 3 will type via BLE here. For stage 2 we just display.
+}
+
+// ----- Rendering --------------------------------------------------------
+
+void App::renderHeader() {
+    canvas_->setTextColor(ui::kDimColor);
+    canvas_->setTextDatum(top_left);
+    canvas_->setFont(&fonts::Font0);
+    String wifiLine = wifi_.isConnected()
+        ? (String("WiFi ") + wifi_.localIp())
+        : String("WiFi --");
+    canvas_->drawString(wifiLine, 4, 4);
+
+    canvas_->setTextDatum(top_right);
+    const String bleLine = kbd_.isConnected() ? "BLE paired" : "BLE --";
+    canvas_->drawString(bleLine, config::kScreenWidth - 4, 4);
+}
+
+void App::renderBoot() {
+    canvas_->fillScreen(ui::kBgColor);
+    canvas_->setTextColor(ui::kFgColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Cardputer STT",
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight / 2 - 8);
+}
+
+void App::renderConfigAp() {
+    canvas_->fillScreen(ui::kBgColor);
+    canvas_->setTextColor(ui::kAccentColor);
+    canvas_->setTextDatum(top_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Bluetooth Setup", config::kScreenWidth / 2, 4);
+
+    canvas_->setFont(&fonts::Font0);
+    canvas_->setTextColor(ui::kFgColor);
+    canvas_->setTextDatum(top_left);
+    canvas_->drawString("Device:", 8, 32);
+    canvas_->drawString(config::kDefaultBleName, 8, 46);
+    canvas_->drawString("Open the provisioner page", 8, 72);
+    canvas_->drawString("in Chrome/Edge, click", 8, 86);
+    canvas_->drawString("Connect, select device.", 8, 100);
+    canvas_->setTextColor(ui::kDimColor);
+    canvas_->setTextDatum(bottom_center);
+    canvas_->drawString("Web Bluetooth setup",
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight - 2);
+}
+
+void App::renderIdle() {
+    canvas_->fillScreen(ui::kBgColor);
+    renderHeader();
+    canvas_->setTextColor(ui::kFgColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Hold SPACE to talk",
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight / 2);
+    canvas_->setTextColor(ui::kDimColor);
+    canvas_->setFont(&fonts::Font0);
+    canvas_->drawString(String("lang ") + cfg_.language,
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight - 12);
+}
+
+void App::renderRecording() {
+    canvas_->fillScreen(ui::kBgColor);
+    renderHeader();
+
+    canvas_->setTextColor(ui::kErrorColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font4);
+    canvas_->drawString("● REC", config::kScreenWidth / 2, 56);
+
+    // VU meter: 8 bars
+    const int bars = 8;
+    const int barW = 16;
+    const int gap  = 4;
+    const int totalW = bars * barW + (bars - 1) * gap;
+    const int x0 = (config::kScreenWidth - totalW) / 2;
+    const int y0 = 92;
+    const int h  = 16;
+    const int lit = (int)(lastVuLevel_ * bars + 0.5f);
+    for (int i = 0; i < bars; ++i) {
+        const int x = x0 + i * (barW + gap);
+        const uint16_t c = (i < lit) ? ui::kOkColor : ui::kDimColor;
+        canvas_->fillRect(x, y0, barW, h, c);
+    }
+
+    // Timer MM:SS
+    const uint32_t s = (millis() - recStartedMs_) / 1000;
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%02u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+    canvas_->setTextColor(ui::kFgColor);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString(buf, config::kScreenWidth / 2, config::kScreenHeight - 14);
+}
+
+void App::renderUploading() {
+    canvas_->fillScreen(ui::kBgColor);
+    renderHeader();
+    canvas_->setTextColor(ui::kAccentColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Transcribing...",
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight / 2);
+}
+
+void App::renderTranscript() {
+    canvas_->fillScreen(ui::kBgColor);
+    renderHeader();
+    canvas_->setTextColor(ui::kFgColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString(lastText_.length() ? lastText_ : String("(empty)"),
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight / 2);
+}
+
+void App::renderSettings() {
+    canvas_->fillScreen(ui::kBgColor);
+    canvas_->setTextColor(ui::kAccentColor);
+    canvas_->setTextDatum(top_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Settings", config::kScreenWidth / 2, 4);
+
+    const char* items[3] = {
+        "Language",
+        "Wipe + reconfigure",
+        "Restart",
+    };
+    canvas_->setTextDatum(top_left);
+    canvas_->setFont(&fonts::Font2);
+    for (int i = 0; i < 3; ++i) {
+        const int y = 36 + i * 22;
+        if (i == settingsCursor_) {
+            canvas_->fillRect(0, y - 2, config::kScreenWidth, 22, ui::kAccentColor);
+            canvas_->setTextColor(ui::kBgColor);
+        } else {
+            canvas_->setTextColor(ui::kFgColor);
+        }
+        String label = items[i];
+        if (i == 0) label += String(": ") + cfg_.language;
+        canvas_->drawString(label, 8, y);
+    }
+    canvas_->setFont(&fonts::Font0);
+    canvas_->setTextColor(ui::kDimColor);
+    canvas_->setTextDatum(bottom_center);
+    canvas_->drawString("; / .  move    Enter  pick    Esc  back",
+                        config::kScreenWidth / 2, config::kScreenHeight - 2);
+}
+
+void App::renderError() {
+    canvas_->fillScreen(ui::kBgColor);
+    renderHeader();
+    canvas_->setTextColor(ui::kErrorColor);
+    canvas_->setTextDatum(middle_center);
+    canvas_->setFont(&fonts::Font2);
+    canvas_->drawString("Error",
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight / 2 - 12);
+    canvas_->setTextColor(ui::kFgColor);
+    canvas_->setFont(&fonts::Font0);
+    canvas_->drawString(lastError_,
+                        config::kScreenWidth / 2,
+                        config::kScreenHeight / 2 + 16);
+}
+
+// ----- Input ------------------------------------------------------------
+
+bool App::pttHeld() const {
+    const char ptt = pttChar();
+    const auto state = M5Cardputer.Keyboard.keysState();
+    for (char c : state.word) {
+        if (c == ptt) return true;
+    }
+    return false;
+}
+
+char App::pttChar() const {
+    if (cfg_.pttKey.length() == 0) return ' ';
+    return cfg_.pttKey.charAt(0);
+}
+
+void App::showError(const String& detail) {
+    lastError_ = detail;
+}
+
+}  // namespace app

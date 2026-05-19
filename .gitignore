@@ -1,0 +1,28 @@
+# PlatformIO
+firmware/.pio/
+firmware/.pioenvs/
+firmware/.piolibdeps/
+
+# Python
+server/.venv/
+server/venv/
+server/__pycache__/
+server/**/__pycache__/
+server/**/*.pyc
+server/.pytest_cache/
+server/.ruff_cache/
+server/.mypy_cache/
+server/dist/
+server/build/
+server/*.egg-info/
+
+# CodeGraphContext (per-repo, do not commit)
+.codegraphcontext/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+mcp.json

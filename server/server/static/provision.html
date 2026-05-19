@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cardputer STT — Web Bluetooth provisioning</title>
+<style>
+ :root { color-scheme: light dark; }
+ body{font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:24px auto;padding:0 14px;}
+ h1{font-size:1.25rem;margin:0 0 4px}
+ .sub{color:#888;font-size:0.9rem;margin:0 0 18px}
+ label{display:block;margin:10px 0 4px;font-size:0.9rem;color:#666}
+ input,select{width:100%;padding:8px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;font:inherit;background:transparent;color:inherit}
+ button{margin-top:14px;padding:10px 16px;border:0;border-radius:6px;background:#1a73e8;color:#fff;font:inherit;cursor:pointer}
+ button.secondary{background:#666}
+ button:disabled{opacity:0.5;cursor:not-allowed}
+ .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ #status{margin:12px 0;padding:10px;border-radius:6px;background:rgba(127,127,127,0.12);font-family:ui-monospace,monospace;font-size:0.85rem;white-space:pre-wrap;min-height:18px}
+ .err{background:rgba(255,0,0,0.12)!important;color:#c00}
+ .ok{background:rgba(0,160,0,0.12)!important;color:#080}
+ .warn{margin:10px 0;padding:10px;border-radius:6px;background:rgba(255,180,0,0.12);font-size:0.85rem}
+</style>
+</head>
+<body>
+<h1>Cardputer STT — provisioning</h1>
+<p class="sub">Configure your Cardputer over Bluetooth. Chrome, Edge, or any Chromium browser on macOS, Linux, Android, or Windows.</p>
+
+<noscript><p class="err">JavaScript is required.</p></noscript>
+
+<div id="warn" class="warn" style="display:none">
+ Your browser does not support Web Bluetooth. Use desktop Chrome / Edge or Android Chrome.
+</div>
+
+<div class="row">
+ <button id="connect">Connect to Cardputer</button>
+ <span id="dev"></span>
+</div>
+
+<div id="status">idle</div>
+
+<form id="form" autocomplete="off">
+ <label>WiFi SSID</label><input name="wifi_ssid" required>
+ <label>WiFi Password</label><input name="wifi_pass" type="password">
+ <label>STT Server URL</label>
+ <input name="server_url" required placeholder="http://192.168.1.50:9000/transcribe">
+ <label>Auth Token</label><input name="auth_token" required>
+ <label>BLE Device Name</label><input name="ble_name" value="Cardputer STT Keyboard">
+ <label>Language</label>
+ <select name="language">
+  <option value="auto" selected>Auto detect</option>
+  <option value="ru">Russian</option>
+  <option value="en">English</option>
+ </select>
+ <div class="row">
+   <button type="submit" id="save" disabled>Stage settings</button>
+   <button type="button" id="commit" class="secondary" disabled>Commit + reboot</button>
+ </div>
+</form>
+
+<script>
+// Bluetooth base UUID with custom 16-bit prefixes — fits as 16-bit UUID
+// in the BLE advertising payload while remaining a valid full-form UUID
+// for Web Bluetooth.
+const SVC_UUID     = 0xC4D4;
+const CFG_UUID     = 0xC4D5;
+const COMMIT_UUID  = 0xC4D6;
+const STATUS_UUID  = 0xC4D7;
+
+const $ = q => document.querySelector(q);
+const statusEl = $('#status');
+
+let device = null, cfgChar = null, commitChar = null, statusChar = null;
+
+function setStatus(msg, cls) {
+  statusEl.textContent = msg;
+  statusEl.className = cls || '';
+}
+
+if (!navigator.bluetooth) {
+  $('#warn').style.display = 'block';
+  $('#connect').disabled = true;
+}
+
+// Pre-fill server URL / token from query string. Lets `make srv-url`
+// hand the user a single click-through link.
+{
+  const p = new URLSearchParams(location.search);
+  if (p.has('url'))   document.querySelector('input[name=server_url]').value = p.get('url');
+  if (p.has('token')) document.querySelector('input[name=auth_token]').value = p.get('token');
+  if (p.has('ssid'))  document.querySelector('input[name=wifi_ssid]').value  = p.get('ssid');
+}
+
+$('#connect').addEventListener('click', async () => {
+  try {
+    setStatus('requesting device...');
+    // We can't filter by the provisioning service UUID (intentionally not
+    // in the advert to stay under the 31-byte limit) and Chrome on macOS
+    // doesn't reliably match `namePrefix` against names that sit in the
+    // scan response, so we accept all devices and let the user pick from
+    // the system chooser.
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SVC_UUID] }],
+      optionalServices: [SVC_UUID],
+    });
+    $('#dev').textContent = device.name || '(unnamed)';
+    setStatus('connecting GATT...');
+    console.log('connecting gatt...');
+    const server = await device.gatt.connect();
+    console.log('gatt connected');
+    setStatus('locating prov service...');
+    const svc = await server.getPrimaryService(SVC_UUID);
+    console.log('got prov service', svc.uuid);
+    setStatus('binding chars...');
+    cfgChar    = await svc.getCharacteristic(CFG_UUID);
+    commitChar = await svc.getCharacteristic(COMMIT_UUID);
+    statusChar = await svc.getCharacteristic(STATUS_UUID);
+    console.log('chars bound');
+
+    await statusChar.startNotifications();
+    statusChar.addEventListener('characteristicvaluechanged', e => {
+      const txt = new TextDecoder().decode(e.target.value);
+      setStatus('device: ' + txt,
+        txt === 'staged' || txt === 'committed' || txt === 'saved' ? 'ok'
+        : txt.startsWith('parse') || txt.startsWith('missing') ? 'err' : '');
+    });
+
+    setStatus('connected. fill the form and Stage.', 'ok');
+    $('#save').disabled = false;
+    device.addEventListener('gattserverdisconnected', () => {
+      setStatus('disconnected', 'err');
+      $('#save').disabled = true;
+      $('#commit').disabled = true;
+    });
+  } catch (e) {
+    setStatus('connect failed: ' + e, 'err');
+  }
+});
+
+$('#form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  if (!cfgChar) return;
+  const fd = new FormData($('#form'));
+  const body = {};
+  for (const [k, v] of fd.entries()) body[k] = String(v);
+  const bytes = new TextEncoder().encode(JSON.stringify(body));
+  try {
+    setStatus('writing ' + bytes.length + ' bytes...');
+    await cfgChar.writeValueWithResponse(bytes);
+    $('#commit').disabled = false;
+  } catch (e) {
+    setStatus('write failed: ' + e, 'err');
+  }
+});
+
+$('#commit').addEventListener('click', async () => {
+  if (!commitChar) return;
+  try {
+    setStatus('committing...');
+    await commitChar.writeValueWithResponse(new Uint8Array([0x01]));
+    setStatus('committed. device will reboot in ~1 s.', 'ok');
+  } catch (e) {
+    setStatus('commit failed: ' + e, 'err');
+  }
+});
+</script>
+</body></html>
