@@ -59,7 +59,7 @@ private:
 
     // Pipeline
     bool ensureRingAllocated();
-    bool finalisePcmAndTranscribe();
+    bool drainRingToServer();
     void onTranscriptReady(const net::SttResult& result);
     void showError(const String& detail);
 

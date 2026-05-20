@@ -40,54 +40,52 @@ void RingBuffer::free() {
         buf_ = nullptr;
     }
     capacity_ = 0;
-    writePos_ = 0;
-    wrapped_ = false;
+    writeTotal_ = 0;
+    readTotal_ = 0;
+    overflow_ = false;
 }
 
 void RingBuffer::reset() {
-    writePos_ = 0;
-    wrapped_ = false;
+    writeTotal_ = 0;
+    readTotal_ = 0;
+    overflow_ = false;
 }
 
 void RingBuffer::write(const uint8_t* data, size_t len) {
-    if (!buf_ || capacity_ == 0) return;
+    if (!buf_ || capacity_ == 0 || len == 0) return;
 
-    while (len > 0) {
-        const size_t room = capacity_ - writePos_;
-        const size_t chunk = (len < room) ? len : room;
-        memcpy(buf_ + writePos_, data, chunk);
-        writePos_ += chunk;
-        data += chunk;
-        len -= chunk;
-        if (writePos_ >= capacity_) {
-            writePos_ = 0;
-            wrapped_ = true;
-        }
+    const size_t avail = writeTotal_ - readTotal_;
+    const size_t room = capacity_ - avail;
+    if (len > room) {
+        overflow_ = true;
+        len = room;  // drop the tail that doesn't fit; SPSC-safe (no read-cursor write)
     }
+    if (len == 0) return;
+
+    const size_t pos = writeTotal_ % capacity_;
+    const size_t first = (len < capacity_ - pos) ? len : capacity_ - pos;
+    memcpy(buf_ + pos, data, first);
+    if (len > first) {
+        memcpy(buf_, data + first, len - first);
+    }
+    writeTotal_ += len;  // publish only after the bytes are in place
 }
 
-size_t RingBuffer::snapshot(uint8_t* out, size_t maxBytes) const {
-    if (!buf_ || maxBytes == 0) return 0;
+size_t RingBuffer::read(uint8_t* out, size_t maxBytes) {
+    if (!buf_ || capacity_ == 0 || maxBytes == 0) return 0;
 
-    const size_t avail = wrapped_ ? capacity_ : writePos_;
-    const size_t want  = (maxBytes < avail) ? maxBytes : avail;
+    const size_t avail = writeTotal_ - readTotal_;
+    const size_t take = (avail < maxBytes) ? avail : maxBytes;
+    if (take == 0) return 0;
 
-    if (!wrapped_) {
-        memcpy(out, buf_, want);
-        return want;
+    const size_t pos = readTotal_ % capacity_;
+    const size_t first = (take < capacity_ - pos) ? take : capacity_ - pos;
+    memcpy(out, buf_ + pos, first);
+    if (take > first) {
+        memcpy(out + first, buf_, take - first);
     }
-
-    // Oldest sample is at writePos_; newest is at writePos_-1 (mod cap).
-    // Copy the trailing `want` bytes ending at writePos_-1.
-    const size_t start = (writePos_ + capacity_ - want) % capacity_;
-    const size_t first = capacity_ - start;
-    if (first >= want) {
-        memcpy(out, buf_ + start, want);
-    } else {
-        memcpy(out, buf_ + start, first);
-        memcpy(out + first, buf_, want - first);
-    }
-    return want;
+    readTotal_ += take;  // publish only after the bytes are consumed
+    return take;
 }
 
 }  // namespace audio

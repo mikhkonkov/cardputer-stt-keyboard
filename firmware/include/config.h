@@ -58,7 +58,11 @@ inline constexpr bool    kHttpAllowInsecure     = true;
 
 // --- BLE HID ------------------------------------------------------------
 
-inline constexpr uint32_t kBleInterCharDelayMs  = 7;   // between HID reports
+// Delay around each HID report. Must comfortably exceed the BLE connection
+// interval (macOS negotiates ~15 ms) so notifications are not queued faster
+// than the radio drains them — a dropped key-up notification leaves the host
+// auto-repeating that key forever.
+inline constexpr uint32_t kBleInterCharDelayMs  = 20;  // between HID reports
 
 // --- NVS keys (Preferences) --------------------------------------------
 

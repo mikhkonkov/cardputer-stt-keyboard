@@ -49,15 +49,24 @@ constexpr Map kLower[] = {
     {0x0451, 0,    0x35},  // ё  - `
 };
 
-// Punctuation: cyrillic uses different shifted symbols than US.
-// On Windows JCUKEN the digit row has different shifted glyphs but the
-// digits themselves (0-9) emit the same HID codes; we send unshifted digits
-// directly. Special chars handled here.
+// ASCII punctuation under Windows JCUKEN (host has the Russian layout
+// active). Period and comma sit on the US `/` key; the rest are shifted
+// number-row glyphs. Digits 0-9 and space emit the same HID codes as US,
+// so they are not listed here — typeString's US ASCII fallback handles
+// them. Windows shifted number row: ! " № ; % : ? * ( )
 constexpr Map kPunct[] = {
-    {0x002E, 0x02, 0x37},  // .  shift + /  -> emits . on JCUKEN (because . is on shift+/)
-    // Note: most ASCII punctuation maps differently under JCUKEN. We let
-    // the Transcriber's "."/","/"-" punctuation pass through via the US ASCII
-    // helper instead; this table is only for cyrillic-specific glyphs.
+    {0x002E, 0,    0x38},  // .  -> / key
+    {0x002C, 0x02, 0x38},  // ,  -> shift + / key
+    {0x002D, 0,    0x2D},  // -  -> - key
+    {0x0021, 0x02, 0x1E},  // !  -> shift + 1
+    {0x0022, 0x02, 0x1F},  // "  -> shift + 2
+    {0x003B, 0x02, 0x21},  // ;  -> shift + 4
+    {0x0025, 0x02, 0x22},  // %  -> shift + 5
+    {0x003A, 0x02, 0x23},  // :  -> shift + 6
+    {0x003F, 0x02, 0x24},  // ?  -> shift + 7
+    {0x002A, 0x02, 0x25},  // *  -> shift + 8
+    {0x0028, 0x02, 0x26},  // (  -> shift + 9
+    {0x0029, 0x02, 0x27},  // )  -> shift + 0
 };
 
 bool tryLower(uint32_t cp, ble::HidReport& out) {

@@ -15,10 +15,12 @@ The firmware:
 2. Connects to WiFi; if empty config → starts SoftAP `Cardputer-STT-Setup`
    with a web form on `192.168.4.1`.
 3. Advertises BLE HID keyboard as the configured name.
-4. On `Space` press → starts recording from I2S mic (ring buffer + 200 ms
-   pre-roll).
-5. On `Space` release → assembles WAV in RAM, POSTs to server, displays
-   "Transcribing…".
+4. On `Space` press → starts recording from I2S mic and opens a chunked
+   HTTP request, streaming captured audio to the server as it arrives
+   (the board has no PSRAM — see `audio/RingBuffer.h`, it is a small
+   transfer buffer, not a whole-clip store).
+5. On `Space` release → closes the request body, reads the response,
+   displays "Transcribing…".
 6. On response → types the text through BLE HID using the configured layout.
 
 ## Stack

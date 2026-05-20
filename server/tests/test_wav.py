@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import struct
+
 import pytest
 
-from server.wav import WavValidationError, validate_wav
+from server.wav import WavValidationError, parse_wav, validate_wav
 
 
 def test_accepts_valid_mono_16k_16bit(valid_wav: bytes) -> None:
@@ -44,3 +46,33 @@ def test_rejects_truncated() -> None:
 def test_rejects_garbage() -> None:
     with pytest.raises(WavValidationError):
         validate_wav(b"not a wav file at all, no riff header here")
+
+
+def _streaming_wav(pcm: bytes) -> bytes:
+    """A WAV whose RIFF and data sizes are 0xFFFFFFFF placeholders, as the
+    firmware emits when streaming over a chunked request."""
+    rate, channels, bits = 16000, 1, 16
+    byte_rate = rate * channels * bits // 8
+    block_align = channels * bits // 8
+    header = (
+        b"RIFF"
+        + struct.pack("<I", 0xFFFFFFFF)
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<IHHIIHH", 16, 1, channels, rate, byte_rate, block_align, bits)
+        + b"data"
+        + struct.pack("<I", 0xFFFFFFFF)
+    )
+    return header + pcm
+
+
+def test_accepts_streaming_placeholder_header() -> None:
+    pcm = b"\x00\x00" * 16000  # 1 s of silence
+    validate_wav(_streaming_wav(pcm))
+    assert parse_wav(_streaming_wav(pcm)) == pcm
+
+
+def test_streaming_duration_from_actual_bytes() -> None:
+    pcm = b"\x00\x00" * 1600  # 0.1 s — below MIN_DURATION_S
+    with pytest.raises(WavValidationError, match="too short"):
+        validate_wav(_streaming_wav(pcm))

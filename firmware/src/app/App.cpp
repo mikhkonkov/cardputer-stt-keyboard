@@ -9,7 +9,6 @@
 #include <M5Cardputer.h>
 #include <NimBLEDevice.h>
 
-#include "audio/WavBuilder.h"
 #include "config.h"
 #include "ui/Theme.h"
 
@@ -236,7 +235,15 @@ void App::tickIdle() {
             return;
         }
         ring_.reset();
+        // Start the mic before opening the connection: audio captured
+        // during the (network) connect is buffered in the ring, not lost.
         mic_.start();
+        if (!stt_.begin(cfg_.serverUrl, cfg_.authToken, cfg_.language)) {
+            mic_.stop();
+            showError("Server connect failed");
+            enter(State::Error);
+            return;
+        }
         recStartedMs_ = millis();
         enter(State::Recording);
     }
@@ -262,15 +269,41 @@ bool App::ensureRingAllocated() {
     return true;
 }
 
+// Drain every unread byte the mic task has produced into the open chunked
+// request. Returns false (and shows an error) if a socket write fails.
+bool App::drainRingToServer() {
+    uint8_t buf[1024];
+    size_t n;
+    while ((n = ring_.read(buf, sizeof(buf))) > 0) {
+        if (!stt_.writePcm(buf, n)) {
+            stt_.abort();
+            showError("Upload stream failed");
+            enter(State::Error);
+            return false;
+        }
+    }
+    return true;
+}
+
 void App::tickRecording() {
     lastVuLevel_ = mic_.peakLevel();
     renderRecording();
+
+    // Stream captured audio as it arrives — the board can't buffer a
+    // whole clip without PSRAM.
+    if (!drainRingToServer()) {
+        mic_.stop();
+        return;
+    }
 
     const uint32_t elapsed = millis() - recStartedMs_;
     const bool maxedOut = elapsed >= (uint32_t)config::kAudioMaxClipMs;
     if (!pttHeld() || maxedOut) {
         mic_.stop();
+        // Flush whatever the mic task wrote between the last drain and stop.
+        if (!drainRingToServer()) return;
         if (elapsed < (uint32_t)config::kAudioMinClipMs) {
+            stt_.abort();
             showError("Recording too short");
             enter(State::Error);
             return;
@@ -281,13 +314,19 @@ void App::tickRecording() {
 
 void App::tickUploading() {
     renderUploading();
-    // Run the (blocking) HTTP call once on entry.
+    // Close the request body and read the response (blocking) once on entry.
     if (millis() - stateEnteredMs_ < 50) return;
 
-    if (!finalisePcmAndTranscribe()) {
+    const net::SttResult result = stt_.finish();
+    if (result.error != net::SttError::None) {
+        String detail = String(net::sttErrorName(result.error));
+        if (result.httpStatus > 0) detail += " (" + String(result.httpStatus) + ")";
+        if (result.errorDetail.length()) detail += ": " + result.errorDetail;
+        showError(detail);
         enter(State::Error);
         return;
     }
+    onTranscriptReady(result);
     enter(State::Typing);
 }
 
@@ -328,15 +367,23 @@ void App::tickSettings() {
         nvs_.save(cfg_);
     };
 
+    auto cycleLayout = [&]() {
+        if (cfg_.layout == "mac")      cfg_.layout = "win";
+        else if (cfg_.layout == "win") cfg_.layout = "us";
+        else                           cfg_.layout = "mac";
+        nvs_.save(cfg_);
+    };
+
     for (char c : ks.word) {
-        if (c == ';') { settingsCursor_ = (settingsCursor_ + 2) % 3; return; }
-        if (c == '.') { settingsCursor_ = (settingsCursor_ + 1) % 3; return; }
+        if (c == ';') { settingsCursor_ = (settingsCursor_ + 3) % 4; return; }
+        if (c == '.') { settingsCursor_ = (settingsCursor_ + 1) % 4; return; }
     }
     if (ks.enter) {
         switch (settingsCursor_) {
             case 0: cycleLang(); break;
-            case 1: nvs_.clear(); delay(200); ESP.restart(); break;
-            case 2: ESP.restart(); break;
+            case 1: cycleLayout(); break;
+            case 2: nvs_.clear(); delay(200); ESP.restart(); break;
+            case 3: ESP.restart(); break;
         }
         return;
     }
@@ -346,31 +393,6 @@ void App::tickSettings() {
 }
 
 // ----- Pipeline ---------------------------------------------------------
-
-bool App::finalisePcmAndTranscribe() {
-    if (ring_.size() == 0) {
-        showError("No audio captured");
-        return false;
-    }
-    // SttClient assembles the multipart body directly from the ring buffer
-    // and frees the ring once the snapshot is consumed — peak memory is
-    // just the multipart body, not (ring + WAV + body) like the old path.
-    const auto result = stt_.transcribe(cfg_.serverUrl,
-                                        cfg_.authToken,
-                                        cfg_.language,
-                                        ring_);
-
-    if (result.error != net::SttError::None) {
-        String detail = String(net::sttErrorName(result.error));
-        if (result.httpStatus > 0) detail += " (" + String(result.httpStatus) + ")";
-        if (result.errorDetail.length()) detail += ": " + result.errorDetail;
-        showError(detail);
-        return false;
-    }
-
-    onTranscriptReady(result);
-    return true;
-}
 
 void App::onTranscriptReady(const net::SttResult& result) {
     lastText_ = result.text;
@@ -503,14 +525,15 @@ void App::renderSettings() {
     canvas_->setFont(&fonts::Font2);
     canvas_->drawString("Settings", config::kScreenWidth / 2, 4);
 
-    const char* items[3] = {
+    const char* items[4] = {
         "Language",
+        "Layout",
         "Wipe + reconfigure",
         "Restart",
     };
     canvas_->setTextDatum(top_left);
     canvas_->setFont(&fonts::Font2);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         const int y = 36 + i * 22;
         if (i == settingsCursor_) {
             canvas_->fillRect(0, y - 2, config::kScreenWidth, 22, ui::kAccentColor);
@@ -520,6 +543,7 @@ void App::renderSettings() {
         }
         String label = items[i];
         if (i == 0) label += String(": ") + cfg_.language;
+        if (i == 1) label += String(": ") + cfg_.layout;
         canvas_->drawString(label, 8, y);
     }
     canvas_->setFont(&fonts::Font0);

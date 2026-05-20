@@ -202,8 +202,11 @@ void HidKeyboard::sendReport(const HidReport& r) {
     for (int i = 0; i < 6; ++i) buf[2 + i] = r.keys[i];
     g_input->setValue(buf, sizeof(buf));
     g_input->notify();
-    delay(config::kBleInterCharDelayMs);
+    delay(config::kBleInterCharDelayMs);   // hold the key
     sendClear();
+    delay(config::kBleInterCharDelayMs);   // let the key-up flush before the
+                                           // next key — a dropped key-up
+                                           // makes the host auto-repeat
 }
 
 void HidKeyboard::sendModifiers(uint8_t modifiers) {

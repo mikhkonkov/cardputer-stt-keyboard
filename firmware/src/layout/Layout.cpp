@@ -66,11 +66,9 @@ size_t typeString(ble::HidKeyboard& kbd, Id layout_id, const String& text) {
         const uint32_t cp = decodeUtf8(s, len, i);
         if (cp == 0) continue;
 
-        if (cp < 0x80) {
-            if (kbd.sendAscii((char)cp)) ++emitted;
-            continue;
-        }
-
+        // Consult the layout table first — for RU layouts it also maps
+        // ASCII punctuation, which differs from US (the host has the
+        // Russian layout active, so a US comma keycode would type 'б').
         ble::HidReport r;
         bool ok = false;
         switch (layout_id) {
@@ -81,8 +79,16 @@ size_t typeString(ble::HidKeyboard& kbd, Id layout_id, const String& text) {
         if (ok) {
             kbd.sendReport(r);
             ++emitted;
+        } else if (cp < 0x80) {
+            // Not in the layout table — digits, space, latin: their HID
+            // codes are layout-independent, so the US ASCII map is correct.
+            if (kbd.sendAscii((char)cp)) ++emitted;
         }
+        // Non-ASCII codepoints with no layout mapping are skipped.
     }
+    // Belt: emit a final all-keys-up frame so a dropped key-up earlier
+    // can't leave the host auto-repeating the last character.
+    kbd.sendReport(ble::HidReport{});
     return emitted;
 }
 

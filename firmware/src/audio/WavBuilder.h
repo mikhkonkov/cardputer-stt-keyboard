@@ -20,4 +20,13 @@ size_t writeWavHeader(uint8_t* out,
                       uint16_t bitsPerSample,
                       uint16_t channels);
 
+// Same 44-byte header, but the RIFF and `data` chunk sizes are written as
+// 0xFFFFFFFF placeholders. Used when the PCM length is unknown up front
+// because the clip is streamed over a chunked request; the server walks
+// the RIFF chunks and recomputes the real length from the byte count.
+size_t writeWavHeaderStreaming(uint8_t* out,
+                               uint32_t sampleRate,
+                               uint16_t bitsPerSample,
+                               uint16_t channels);
+
 }  // namespace audio

@@ -11,13 +11,13 @@ mlx-whisper, which has no built-in VAD.
 
 from __future__ import annotations
 
-import io
 import logging
 import time
-import wave
 from dataclasses import dataclass
 
 import numpy as np
+
+from .wav import parse_wav
 
 logger = logging.getLogger(__name__)
 
@@ -140,17 +140,12 @@ class Transcriber:
 
 
 def _wav_bytes_to_float32(wav_bytes: bytes) -> np.ndarray:
-    """Decode 16-bit PCM mono WAV to a float32 numpy array in [-1, 1]."""
-    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
-        if wav.getnchannels() != 1:
-            raise ValueError(f"Expected mono WAV; got {wav.getnchannels()} channels")
-        if wav.getsampwidth() != 2:
-            raise ValueError(f"Expected 16-bit WAV; got {wav.getsampwidth() * 8}-bit")
-        if wav.getframerate() != SAMPLE_RATE:
-            raise ValueError(
-                f"Expected {SAMPLE_RATE} Hz WAV; got {wav.getframerate()} Hz"
-            )
-        raw = wav.readframes(wav.getnframes())
+    """Decode 16-bit PCM mono WAV to a float32 numpy array in [-1, 1].
+
+    Uses ``parse_wav`` rather than the stdlib ``wave`` module so a streamed
+    clip with a placeholder ``data`` chunk size still decodes.
+    """
+    raw = parse_wav(wav_bytes)
     pcm = np.frombuffer(raw, dtype=np.int16)
     return pcm.astype(np.float32) / 32768.0
 

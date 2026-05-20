@@ -11,6 +11,18 @@ Local STT HTTP server. Accepts a WAV upload, transcribes via
 
 Designed to run on the user's macOS machine — no cloud, no telemetry.
 
+`mlx-whisper` has no built-in VAD: `silero-vad` runs as a separate
+preprocessing step in `transcribe.py` (gated by `vad_filter` / `--no-vad`).
+Default model is `large-v3-turbo-q4`. No `--device` flag — MLX always uses
+Metal on Apple Silicon.
+
+The PSRAM-less firmware streams audio over a chunked HTTP request and
+writes a WAV header with placeholder (0xFFFFFFFF) RIFF/`data` chunk sizes
+because it cannot know the length up front. `wav.py:parse_wav` walks the
+RIFF chunk list and recomputes the real PCM length from the byte count
+rather than trusting declared sizes — do not switch back to the stdlib
+`wave` module, it chokes on the placeholder header.
+
 ## Stack
 
 | Layer       | Choice                            |

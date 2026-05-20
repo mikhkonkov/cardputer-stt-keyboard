@@ -44,4 +44,17 @@ size_t writeWavHeader(uint8_t* out,
     return 44;
 }
 
+size_t writeWavHeaderStreaming(uint8_t* out,
+                               uint32_t sampleRate,
+                               uint16_t bitsPerSample,
+                               uint16_t channels) {
+    // Write a normal header, then overwrite the two size fields with the
+    // streaming placeholder. pcmBytes=0 keeps writeWavHeader's arithmetic
+    // well-defined; the fields are clobbered immediately after.
+    writeWavHeader(out, 0, sampleRate, bitsPerSample, channels);
+    put32(out + 4, 0xFFFFFFFFu);   // RIFF chunk size
+    put32(out + 40, 0xFFFFFFFFu);  // data chunk size
+    return 44;
+}
+
 }  // namespace audio
