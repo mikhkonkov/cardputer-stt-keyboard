@@ -225,11 +225,6 @@ cardputer-stt-keyboard/
 │   │   └── fixtures/sample_ru.wav
 │   ├── install.sh
 │   └── README.md
-├── docs/
-│   ├── architecture.md
-│   ├── flashing.md
-│   ├── server-setup.md
-│   └── troubleshooting.md
 └── README.md
 ```
 
@@ -290,7 +285,7 @@ cardputer-stt-keyboard/
 
 ## 11. Что вне рамок ТЗ
 
-- Облачные STT-провайдеры (Whisper API, Yandex SpeechKit и т. п.) — отдельный вариант реализации.
+- Облачные STT-провайдеры (Whisper API и т. п.) — отдельный вариант реализации.
 - Стриминговое распознавание с частичными результатами в реальном времени (можно добавить в этапе 5).
 - Поддержка более одного одновременного клиента-Cardputer на сервере (сервер должен работать корректно, но оптимизация очереди не требуется).
 - Голосовая активация без PTT (wake word).

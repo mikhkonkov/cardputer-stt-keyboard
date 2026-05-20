@@ -64,15 +64,9 @@ Audio is streamed firmware -> server over a **chunked HTTP/1.1 multipart POST**
 
 ```
 .
-├── README.md                          # bilingual ru/en
+├── README.md                          # en
 ├── CLAUDE.md                          # this file
 ├── SPEC.md                            # full spec (ru)
-├── docs/
-│   ├── architecture.md
-│   ├── flashing.md
-│   ├── server-setup.md
-│   ├── ru-layout.md                   # HID code tables for cyrillic
-│   └── troubleshooting.md
 ├── firmware/
 │   ├── CLAUDE.md
 │   ├── platformio.ini

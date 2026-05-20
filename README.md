@@ -1,31 +1,43 @@
+<div align="center">
+
 # Cardputer STT Keyboard
 
-> Голосовая BLE-клавиатура на базе M5Stack Cardputer ADV + локальный Whisper.
-> Voice-driven BLE keyboard on M5Stack Cardputer ADV with a local Whisper server.
+**Voice-driven BLE keyboard on M5Stack Cardputer + a local Whisper server.**
 
-Удерживаете `Space` на Cardputer — устройство пишет звук с встроенного
-I2S-микрофона, отправляет WAV на ваш локальный сервер, получает текст и
-печатает его как BLE HID-клавиатура на ноутбуке или телефоне. Никаких облачных
-API, никаких подписок.
+Hold a key, speak, release — your words are typed into any device over Bluetooth.
+No cloud API. No subscriptions. Zero per-use cost.
 
-Hold `Space` on the Cardputer — the device records audio from the on-board I2S
-mic, POSTs a WAV to your local server, gets the recognised text back, and types
-it via BLE HID into your laptop / phone. No cloud API, no subscriptions.
+![Platform](https://img.shields.io/badge/board-ESP32--S3-blue)
+![Firmware](https://img.shields.io/badge/firmware-PlatformIO%20%2B%20Arduino-orange)
+![Server](https://img.shields.io/badge/server-FastAPI%20%2B%20mlx--whisper-green)
+![License](https://img.shields.io/badge/license-MIT-lightgrey)
+
+</div>
 
 ---
 
-## Архитектура / Architecture
+## What it does
+
+Hold `Space` on the Cardputer. The device records audio from its on-board I2S
+mic, streams a WAV to your local Whisper server, gets the recognised text back,
+and types it via BLE HID into your laptop or phone — straight into the focused
+text field.
+
+Speech recognition runs entirely on your own machine (Apple Silicon, Metal-accelerated),
+so nothing leaves your network.
+
+## Architecture
 
 ```
-┌─────────────────────┐    WiFi / HTTPS         ┌──────────────────────┐
-│  Cardputer ADV      │  ─────────────────────► │  Local server        │
-│  (ESP32-S3)         │   POST /transcribe       │  (macOS / Apple Si)  │
-│                     │   (WAV, 16 kHz)          │                      │
-│  • I2S mic          │                          │  • FastAPI           │
-│  • PTT key          │  ◄─────────────────────  │  • mlx-whisper       │
-│  • LCD status       │   { "text": "..." }      │  • Metal (MLX)       │
-│  • BLE HID          │                          │                      │
-└─────────┬───────────┘                          └──────────────────────┘
+┌─────────────────────┐    WiFi / HTTP          ┌──────────────────────┐
+│  Cardputer          │  ─────────────────────► │  Local server        │
+│  (ESP32-S3)         │   POST /transcribe      │  (macOS / Apple Si)  │
+│                     │   (streamed WAV, 16 kHz)│                      │
+│  • I2S mic          │                         │  • FastAPI           │
+│  • PTT key          │  ◄───────────────────── │  • mlx-whisper       │
+│  • LCD status       │   { "text": "..." }     │  • Metal (MLX)       │
+│  • BLE HID          │                         │                      │
+└─────────┬───────────┘                         └──────────────────────┘
           │ BLE HID Keyboard
           ▼
 ┌─────────────────────┐
@@ -34,65 +46,71 @@ it via BLE HID into your laptop / phone. No cloud API, no subscriptions.
 └─────────────────────┘
 ```
 
-## Компоненты / Components
+Audio is streamed over a chunked HTTP/1.1 multipart `POST` — the board has no
+room to buffer a full clip, so PCM goes out as it is captured. Every request
+carries a mandatory Bearer token.
 
-- [`firmware/`](firmware/) — прошивка для Cardputer ADV (PlatformIO, Arduino-ESP32).
-- [`server/`](server/) — FastAPI + mlx-whisper (Python 3.11+ на macOS / Apple Silicon).
-- [`docs/`](docs/) — flashing, server setup, RU-layout tables, troubleshooting.
+## Components
+
+| Directory                  | What                                                          |
+|----------------------------|---------------------------------------------------------------|
+| [`firmware/`](firmware/)   | Cardputer firmware — PlatformIO, Arduino-ESP32, C++17.        |
+| [`server/`](server/)       | FastAPI + mlx-whisper — Python 3.11+, macOS / Apple Silicon.  |
 
 ## Quick start
 
 ### 1. Server
 
 ```sh
-cd server
-./install.sh                       # macOS (Apple Silicon)
-python -m server --token "$(openssl rand -hex 24)" --model large-v3-turbo-q4
+make srv-install                   # macOS (Apple Silicon) — creates .venv
+make srv-run                       # starts the server (token from server/.env)
 ```
 
-The server prints its URL and token on first run. Note them down.
+The auth token lives in `server/.env` (`CARDPUTER_STT_TOKEN`). Run
+`make srv-url` to print the provisioning URL, transcribe URL and token.
+Use the **same token** in the Cardputer config form, or the device gets a
+401.
 
 ### 2. Firmware
 
 ```sh
-cd firmware
 make flash                         # PlatformIO + esptool, USB-C connection
 ```
 
-On first boot the device starts an AP `Cardputer-STT-Setup`. Connect to it,
-open `http://192.168.4.1`, fill in the form (WiFi SSID/pass, server URL,
-token, BLE name, target OS layout), and reboot.
+On first boot the device starts an access point `Cardputer-STT-Setup`. Connect
+to it, open `http://192.168.4.1`, fill in the form (WiFi SSID/password, server
+URL, token, BLE name, target OS layout), and reboot.
 
 ### 3. Use
 
 Pair the Cardputer (`Cardputer STT Keyboard` by default) with your host over
-BLE. Open any text field. Hold `Space`, speak, release. The recognised text is
-typed into the focused field.
+BLE. Open any text field. Hold `Space`, speak, release — the recognised text
+lands in the focused field.
 
----
+## Features
 
-## Что внутри / What's in the box
+- Local Whisper server with Bearer-token authentication.
+- mDNS service discovery (`_cardputer-stt._tcp.local.`) — no manual IP entry.
+- BLE HID keyboard with Cyrillic support (JCUKEN layout for Windows and macOS).
+- Web config form served from the device AP mode.
+- NVS-backed configuration; language / model switching on the fly.
 
-- Локальный Whisper-сервер с авторизацией по Bearer-токену.
-- mDNS-discovery сервиса (`_cardputer-stt._tcp.local.`).
-- BLE HID-клавиатура с поддержкой кириллицы (раскладка JCUKEN для Windows и macOS).
-- Web-форма настройки на AP-режиме устройства.
-- Конфигурация через NVS, переключение языка/модели на лету.
+## Troubleshooting
 
----
+| Symptom                                  | Cause / fix                                                                 |
+|-------------------------------------------|-----------------------------------------------------------------------------|
+| Screen shows `Error (401) Invalid ... Bearer token` | Device token ≠ server token. Re-provision the device with the token from `server/.env`. Run `make srv-url` to print it. |
+| `make srv-run` exits: `CARDPUTER_STT_TOKEN is not set` | No token in env or `server/.env`. `export CARDPUTER_STT_TOKEN="$(openssl rand -hex 24)"` (≥ 32 chars). |
+| Device can't reach the server             | Both must share one WiFi subnet. Top-left of the screen shows the *device* IP — it should match the server's first three octets. |
+| `WiFi --` in the top-left                 | Wrong SSID/password, or 5 GHz network. ESP32-S3 is 2.4 GHz only. Re-provision. |
+| `BLE --` / host won't pair                | Remove any stale `Cardputer STT Keyboard` entry from the host's Bluetooth list, then pair again. macOS pairs it as a keyboard only with bonding enabled. |
+| Server fails on import of `mlx_whisper`   | MLX is Apple-Silicon only. Needs an M1+ Mac on macOS 13+. |
+| Typing is slow (~40 ms/char)              | Expected. BLE/WiFi share one radio; the conservative pacing avoids dropped characters. |
+| Latin words inside Russian text garbled   | HID sends key positions, not glyphs. Set a layout-switch hotkey during provisioning, or dictate in one script. |
 
-## Документация / Docs
+## Docs
 
-| Файл / File                               | Описание                                       |
-|-------------------------------------------|------------------------------------------------|
-| [`docs/architecture.md`](docs/architecture.md)         | Детальная архитектура                          |
-| [`docs/flashing.md`](docs/flashing.md)                 | Прошивка Cardputer ADV                         |
-| [`docs/server-setup.md`](docs/server-setup.md)         | Установка сервера на macOS / Apple Silicon     |
-| [`docs/ru-layout.md`](docs/ru-layout.md)               | Таблицы HID-кодов для русской раскладки        |
-| [`docs/troubleshooting.md`](docs/troubleshooting.md)   | Частые проблемы                                |
-| [`SPEC.md`](SPEC.md)                                   | Полное ТЗ (ru)                                 |
-
----
+[`SPEC.md`](SPEC.md) — full spec (Russian).
 
 ## License
 
