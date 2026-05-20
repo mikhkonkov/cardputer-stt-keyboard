@@ -77,11 +77,38 @@ Use the **same token** in the Cardputer config form, or the device gets a
 make flash                         # PlatformIO + esptool, USB-C connection
 ```
 
-On first boot the device starts an access point `Cardputer-STT-Setup`. Connect
-to it, open `http://192.168.4.1`, fill in the form (WiFi SSID/password, server
-URL, token, BLE name, target OS layout), and reboot.
+On first boot, with no stored config, the device comes up in provisioning
+mode — a BLE GATT setup service instead of the HID keyboard.
 
-### 3. Use
+### 3. Provisioning
+
+The device is configured over **Web Bluetooth** — no SoftAP, no IP entry,
+no app install. The server hosts the provisioning page.
+
+```sh
+make srv-url                       # prints a click-through provisioning link
+```
+
+`make srv-url` prints a `http://localhost:<port>/provision?...` URL with the
+transcribe URL and auth token pre-baked as query parameters. (It must be
+`localhost`: Web Bluetooth only runs in a secure-context origin.)
+
+1. Open the printed link in **Chrome or Edge** — desktop or Android. Web
+   Bluetooth is required; Safari and Firefox do not support it.
+2. Click **Connect to Cardputer** and pick the device from the system
+   chooser. The Cardputer must be in provisioning mode (first boot, or
+   after `make erase`).
+3. The form is pre-filled with the server URL and token. Fill in the rest:
+   WiFi SSID/password (2.4 GHz only), BLE device name, host-OS keyboard
+   layout, and an optional layout-switch hotkey.
+4. Click **Save & reboot**. The config is written to NVS over BLE, the
+   device reboots into normal mode, and starts advertising as a keyboard.
+
+The device re-enters provisioning mode automatically whenever its stored
+WiFi or server config is missing — `make erase` followed by `make flash`
+wipes NVS and forces a fresh setup.
+
+### 4. Use
 
 Pair the Cardputer (`Cardputer STT Keyboard` by default) with your host over
 BLE. Open any text field. Hold `Space`, speak, release — the recognised text
@@ -92,7 +119,7 @@ lands in the focused field.
 - Local Whisper server with Bearer-token authentication.
 - mDNS service discovery (`_cardputer-stt._tcp.local.`) — no manual IP entry.
 - BLE HID keyboard with Cyrillic support (JCUKEN layout for Windows and macOS).
-- Web config form served from the device AP mode.
+- Web Bluetooth provisioning — configure over BLE from a Chromium browser.
 - NVS-backed configuration; language / model switching on the fly.
 
 ## Troubleshooting
