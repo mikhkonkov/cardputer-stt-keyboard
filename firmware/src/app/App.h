@@ -44,6 +44,7 @@ private:
 
     // Rendering
     void renderHeader();
+    void renderBattery();
     void renderBoot();
     void renderConfigAp();
     void renderIdle();
@@ -85,6 +86,12 @@ private:
     String lastError_;
     float  lastVuLevel_ = 0.0f;
     bool   typedThisCycle_ = false;
+
+    // Battery readout — polled on a slow cadence, not every frame, since the
+    // ADC/PMIC read is comparatively expensive against the 60 FPS tick.
+    uint32_t batteryReadMs_  = 0;
+    int      batteryLevel_   = -1;
+    bool     batteryCharging_ = false;
 
     // Settings menu / Esc-hold detection
     uint32_t escDownAt_ = 0;

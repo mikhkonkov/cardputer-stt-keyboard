@@ -434,9 +434,43 @@ void App::renderHeader() {
         : String("WiFi --");
     canvas_->drawString(wifiLine, 4, 4);
 
+    // Battery sits in the top-right corner; BLE text is shifted left to
+    // clear the gauge (24 px body+nub + 6 px gap).
+    renderBattery();
+
     canvas_->setTextDatum(top_right);
+    canvas_->setTextColor(ui::kDimColor);
     const String bleLine = kbd_.isConnected() ? "BLE paired" : "BLE --";
-    canvas_->drawString(bleLine, config::kScreenWidth - 4, 4);
+    canvas_->drawString(bleLine, config::kScreenWidth - 4 - 24 - 6, 4);
+}
+
+// Battery gauge in the top-right corner: an outlined cell whose fill width
+// and colour track the charge level.
+void App::renderBattery() {
+    const uint32_t now = millis();
+    if (batteryReadMs_ == 0 || now - batteryReadMs_ >= 5000) {
+        batteryReadMs_   = now;
+        batteryLevel_    = M5Cardputer.Power.getBatteryLevel();
+        batteryCharging_ = M5Cardputer.Power.isCharging();
+    }
+    int lvl = batteryLevel_;
+    if (lvl < 0)   lvl = 0;
+    if (lvl > 100) lvl = 100;
+
+    constexpr int kBodyW = 22, kBodyH = 10, kNubW = 2, kNubH = 4;
+    const int x = config::kScreenWidth - 4 - (kBodyW + kNubW);
+    const int y = 3;
+
+    uint16_t c;
+    if (batteryCharging_) c = ui::kOkColor;
+    else if (lvl <= 15)   c = ui::kErrorColor;
+    else if (lvl <= 40)   c = ui::kAccentColor;
+    else                  c = ui::kFgColor;
+
+    canvas_->drawRect(x, y, kBodyW, kBodyH, c);
+    canvas_->fillRect(x + kBodyW, y + (kBodyH - kNubH) / 2, kNubW, kNubH, c);
+    const int fillW = (kBodyW - 4) * lvl / 100;
+    if (fillW > 0) canvas_->fillRect(x + 2, y + 2, fillW, kBodyH - 4, c);
 }
 
 void App::renderBoot() {
