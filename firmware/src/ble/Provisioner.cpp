@@ -35,6 +35,7 @@ void copyDefaults(config::UserConfig& c) {
     if (c.pttKey.isEmpty())   c.pttKey   = config::kDefaultPttKey;
     if (c.language.isEmpty()) c.language = config::kDefaultLanguage;
     if (c.layout.isEmpty())   c.layout   = config::kDefaultLayout;
+    if (c.switchKey.isEmpty()) c.switchKey = config::kDefaultSwitchKey;
 }
 
 class ConfigCb : public NimBLECharacteristicCallbacks {
@@ -57,6 +58,7 @@ public:
         c.pttKey    = (const char*)(doc["ptt_key"]    | "");
         c.language  = (const char*)(doc["language"]   | "");
         c.layout    = (const char*)(doc["layout"]     | "");
+        c.switchKey = (const char*)(doc["switch_key"] | "");
         g_staged = c;
         if (g_status) g_status->setValue(std::string("staged"));
     }

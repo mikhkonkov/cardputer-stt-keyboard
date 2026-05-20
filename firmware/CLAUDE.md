@@ -70,16 +70,21 @@ per-layout tables (punctuation positions differ between Windows JCUKEN and
 macOS "Russian" — see `ru_jcuken_mac.cpp`).
 
 Consequence: with the host on a Russian layout, **latin words inside a
-Russian sentence cannot be typed correctly** — a US `a` keycode produces
-`ф`, etc. A transcript like "это API запрос" types the `API` run as
-Cyrillic garbage.
+Russian sentence cannot be typed correctly** unless the host layout is
+switched around them — a US `a` keycode produces `ф`, etc.
 
-There is no clean fix: positional HID + a single fixed host layout can
-only reliably produce that layout's characters. The only workaround is to
-script a host layout-switch hotkey around each latin run — fragile
-(depends on the host's switch shortcut, the installed-layout cycle order,
-and switch-processing delays), so it is intentionally *not* implemented.
-Treat mixed-script output as a known limitation; dictate in one script.
+Mitigation (opt-in): the provisioning `switch_key` field holds a free-form
+RU<->US layout-switch hotkey — modifiers `ctrl`/`shift`/`alt`/`cmd`(`win`)
+joined with `+`, plus an optional key (`space`/`tab`/`enter`/letter/digit),
+e.g. `ctrl+space` or `ctrl+shift+l`. `layout::parseSwitchKey` parses it into
+a `SwitchKey` combo. When enabled, `layout::typeString` presses that hotkey
+around each run of latin letters and restores the Cyrillic layout afterwards,
+so "это API запрос" types correctly. `kLayoutSwitchDelayMs` paces the host's
+layout-apply latency.
+
+Caveat — this assumes the host has **exactly two** layouts and the hotkey
+toggles between them; 3+ installed layouts break the round-trip. Default
+is `none` (mixed-script garbled); dictate in one script if unsure.
 
 Each `sendReport` is paced by `config::kBleInterCharDelayMs` (≥ the BLE
 connection interval) on both key-down and key-up — a dropped key-up

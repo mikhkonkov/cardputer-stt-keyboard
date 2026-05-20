@@ -13,6 +13,9 @@
  input,select{width:100%;padding:8px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;font:inherit;background:transparent;color:inherit}
  button{margin-top:14px;padding:10px 16px;border:0;border-radius:6px;background:#1a73e8;color:#fff;font:inherit;cursor:pointer}
  button.secondary{background:#666}
+ button.chip{padding:6px 10px;font-size:0.85rem;background:#444}
+ .row button{margin-top:0}
+ #switch_presets{margin-top:8px}
  button:disabled{opacity:0.5;cursor:not-allowed}
  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
  #status{margin:12px 0;padding:10px;border-radius:6px;background:rgba(127,127,127,0.12);font-family:ui-monospace,monospace;font-size:0.85rem;white-space:pre-wrap;min-height:18px}
@@ -39,7 +42,8 @@
 <div id="status">idle</div>
 
 <form id="form" autocomplete="off">
- <label>WiFi SSID</label><input name="wifi_ssid" required>
+ <label>WiFi SSID <span style="color:#888">(2.4 GHz only — ESP32-S3 has no 5 GHz radio)</span></label>
+ <input name="wifi_ssid" required>
  <label>WiFi Password</label><input name="wifi_pass" type="password">
  <label>STT Server URL</label>
  <input name="server_url" required placeholder="http://192.168.1.50:9000/transcribe">
@@ -57,11 +61,50 @@
   <option value="win">Windows / macOS "Russian – PC"</option>
   <option value="us">US (latin only)</option>
  </select>
+ <label>Layout-switch hotkey (for latin words in Russian text)</label>
  <div class="row">
-   <button type="submit" id="save" disabled>Stage settings</button>
-   <button type="button" id="commit" class="secondary" disabled>Commit + reboot</button>
+  <input name="switch_key" id="switch_display" placeholder="none"
+         autocomplete="off" style="flex:1;min-width:140px">
+  <button type="button" id="switch_record" class="secondary">Record</button>
+  <button type="button" id="switch_clear" class="secondary">None</button>
+ </div>
+ <div class="row" id="switch_presets">
+  <button type="button" class="chip" data-combo="ctrl+space">Ctrl+Space</button>
+  <button type="button" class="chip" data-combo="cmd+space">Cmd+Space</button>
+  <button type="button" class="chip" data-combo="alt+shift">Alt+Shift</button>
+  <button type="button" class="chip" data-combo="ctrl+shift">Ctrl+Shift</button>
+  <button type="button" class="chip" data-combo="win+space">Win+Space</button>
+ </div>
+ <div class="warn">
+  Pick a preset above, or click <b>Record</b> and press the hotkey. Some
+  combos are reserved by the OS (e.g. macOS Cmd+Space) and cannot be
+  recorded — use the preset button or type the combo manually:
+  <code>ctrl</code>/<code>shift</code>/<code>alt</code>/<code>cmd</code>
+  joined with <code>+</code> plus an optional key. Set this only if the
+  host has exactly two layouts (your Russian layout + US) and the hotkey
+  toggles between them. <b>None</b> disables it.
+ </div>
+ <div class="row">
+   <button type="submit" id="save" disabled>Save &amp; reboot</button>
  </div>
 </form>
+
+<div id="paired_hint" class="warn" style="display:none">
+ <b>Saved — the Cardputer is rebooting.</b>
+ <p style="margin:8px 0 4px">Last step: pair it as a Bluetooth keyboard in
+ your OS. Look for the name you set in <b>BLE Device Name</b>:</p>
+ <ul style="margin:4px 0 0;padding-left:20px">
+  <li><b>macOS:</b> System Settings &rarr; Bluetooth &rarr; Connect.</li>
+  <li><b>Windows:</b> Settings &rarr; Bluetooth &amp; devices &rarr; Add
+   device &rarr; Bluetooth.</li>
+  <li><b>Linux:</b> Bluetooth settings &rarr; Pair.</li>
+  <li><b>Android:</b> Settings &rarr; Connected devices &rarr; Pair new
+   device.</li>
+ </ul>
+ <p style="margin:8px 0 0">If asked for a PIN, accept without one. The
+ Cardputer must show its idle screen (BLE advertising) — give it ~10 s
+ after reboot.</p>
+</div>
 
 <script>
 // Bluetooth base UUID with custom 16-bit prefixes — fits as 16-bit UUID
@@ -130,43 +173,137 @@ $('#connect').addEventListener('click', async () => {
         : txt.startsWith('parse') || txt.startsWith('missing') ? 'err' : '');
     });
 
-    setStatus('connected. fill the form and Stage.', 'ok');
+    setStatus('connected. fill the form and Save.', 'ok');
     $('#save').disabled = false;
     device.addEventListener('gattserverdisconnected', () => {
       setStatus('disconnected', 'err');
       $('#save').disabled = true;
-      $('#commit').disabled = true;
     });
   } catch (e) {
     setStatus('connect failed: ' + e, 'err');
   }
 });
 
+// Single-step save: write the config, then commit (which reboots the
+// device). No separate Stage/Commit clicks.
 $('#form').addEventListener('submit', async ev => {
   ev.preventDefault();
-  if (!cfgChar) return;
+  if (!cfgChar || !commitChar) return;
   const fd = new FormData($('#form'));
   const body = {};
   for (const [k, v] of fd.entries()) body[k] = String(v);
   const bytes = new TextEncoder().encode(JSON.stringify(body));
+  $('#save').disabled = true;
   try {
     setStatus('writing ' + bytes.length + ' bytes...');
     await cfgChar.writeValueWithResponse(bytes);
-    $('#commit').disabled = false;
+    setStatus('committing...');
+    await commitChar.writeValueWithResponse(new Uint8Array([0x01]));
+    setStatus('saved. device will reboot in ~1 s.', 'ok');
+    $('#paired_hint').style.display = 'block';
   } catch (e) {
-    setStatus('write failed: ' + e, 'err');
+    setStatus('save failed: ' + e, 'err');
+    $('#save').disabled = false;
   }
 });
 
-$('#commit').addEventListener('click', async () => {
-  if (!commitChar) return;
-  try {
-    setStatus('committing...');
-    await commitChar.writeValueWithResponse(new Uint8Array([0x01]));
-    setStatus('committed. device will reboot in ~1 s.', 'ok');
-  } catch (e) {
-    setStatus('commit failed: ' + e, 'err');
+// --- Layout-switch hotkey recorder --------------------------------------
+// Captures a real keystroke in the browser and renders it as a combo
+// string ("ctrl+space", "alt+shift", ...) the firmware's parseSwitchKey
+// understands. Modifier-only chords are supported: the session ends when
+// every key is released, so the max combo held during the press wins.
+{
+  const MOD_CODES = ['ControlLeft','ControlRight','ShiftLeft','ShiftRight',
+                     'AltLeft','AltRight','MetaLeft','MetaRight'];
+  let recording = false, recMods = 0, recKey = '';
+
+  const modsOf = e =>
+    (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) |
+    (e.altKey ? 4 : 0)  | (e.metaKey ? 8 : 0);
+
+  function keyToken(e) {
+    if (e.code === 'Space') return 'space';
+    if (e.code === 'Tab')   return 'tab';
+    if (e.code === 'Enter') return 'enter';
+    if (/^Key[A-Z]$/.test(e.code))   return e.code.slice(3).toLowerCase();
+    if (/^Digit[0-9]$/.test(e.code)) return e.code.slice(5);
+    return '';
   }
-});
+  function comboStr(mods, key) {
+    const p = [];
+    if (mods & 1) p.push('ctrl');
+    if (mods & 2) p.push('shift');
+    if (mods & 4) p.push('alt');
+    if (mods & 8) p.push('cmd');
+    if (key) p.push(key);
+    return p.join('+');
+  }
+  function setSwitch(v) {
+    // The visible field IS the form field — empty renders as the
+    // "none" placeholder and submits as an empty string.
+    $('#switch_display').value = (v && v !== 'none') ? v : '';
+  }
+  function stopRecord() {
+    recording = false;
+    $('#switch_record').textContent = 'Record';
+    setSwitch(comboStr(recMods, recKey) || 'none');
+  }
+
+  $('#switch_record').addEventListener('click', () => {
+    if (recording) return;
+    recording = true; recMods = 0; recKey = '';
+    $('#switch_record').textContent = 'Recording…';
+    $('#switch_display').value = 'press keys…';
+  });
+  $('#switch_clear').addEventListener('click', () => {
+    recording = false;
+    $('#switch_record').textContent = 'Record';
+    setSwitch('none');
+  });
+  // Preset buttons — the reliable path for OS-reserved combos that key
+  // capture cannot see (macOS Cmd+Space, etc.).
+  $('#switch_presets').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-combo]');
+    if (!btn) return;
+    recording = false;
+    $('#switch_record').textContent = 'Record';
+    setSwitch(btn.dataset.combo);
+  });
+
+  // Accumulate one key + the modifiers held with it. Both keydown and
+  // keyup feed this — a key released alone (no modifier held at keyup,
+  // e.g. macOS swallowed the modifier) is still captured.
+  function capture(e) {
+    recMods |= modsOf(e);
+    if (!MOD_CODES.includes(e.code)) {
+      const t = keyToken(e);
+      if (t) recKey = t;
+    }
+    $('#switch_display').value = comboStr(recMods, recKey) || 'press keys…';
+  }
+
+  window.addEventListener('keydown', e => {
+    if (!recording) return;
+    e.preventDefault();
+    capture(e);
+  });
+  // Finish on key release. Capture again here (the keyup event still
+  // carries the modifier flags and e.code), then end the session once
+  // every modifier is up — sidesteps the macOS quirk where a
+  // non-modifier keyup is not delivered while Cmd is held.
+  window.addEventListener('keyup', e => {
+    if (!recording) return;
+    e.preventDefault();
+    capture(e);
+    if (modsOf(e) === 0) stopRecord();
+  });
+
+  // Pre-fill from query string for parity with the other fields.
+  {
+    const p = new URLSearchParams(location.search);
+    if (p.has('switch_key')) setSwitch(p.get('switch_key'));
+  }
+}
+
 </script>
 </body></html>

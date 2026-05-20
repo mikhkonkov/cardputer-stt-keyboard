@@ -7,6 +7,7 @@
 //   - PTT key (single character)
 //   - language ("ru" | "en" | "auto")
 //   - HID layout ("win" | "mac")
+//   - host layout-switch hotkey ("none" | "ctrl-space" | ...)
 //
 // Empty SSID is the signal to enter ConfigAp mode.
 
@@ -25,6 +26,7 @@ struct UserConfig {
     String pttKey;
     String language;
     String layout;
+    String switchKey;
 
     bool hasWifi() const { return !wifiSsid.isEmpty(); }
     bool hasServer() const { return !serverUrl.isEmpty() && !authToken.isEmpty(); }

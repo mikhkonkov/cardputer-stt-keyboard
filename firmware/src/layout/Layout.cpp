@@ -1,6 +1,7 @@
 #include "layout/Layout.h"
 
 #include "ble/HidKeyboard.h"
+#include "config.h"
 
 namespace layout {
 
@@ -48,6 +49,30 @@ uint32_t decodeUtf8(const char* s, size_t len, size_t& i) {
     return 0;
 }
 
+// Maps a single key token to its HID usage ID. 0 = unrecognised.
+uint8_t keyUsage(const String& tok) {
+    if (tok == "space")  return 0x2C;
+    if (tok == "tab")    return 0x2B;
+    if (tok == "enter" || tok == "return") return 0x28;
+    if (tok.length() == 1) {
+        const char c = tok[0];
+        if (c >= 'a' && c <= 'z') return 0x04 + (c - 'a');
+        if (c >= '1' && c <= '9') return 0x1E + (c - '1');
+        if (c == '0')             return 0x27;
+    }
+    return 0;
+}
+
+// Press the host's layout-switch hotkey, then wait long enough for the
+// host to apply the new layout before the next keypress is sent.
+void sendSwitch(ble::HidKeyboard& kbd, const SwitchKey& sw) {
+    ble::HidReport r;
+    r.modifiers = sw.modifiers;
+    if (sw.key) r.keys[0] = sw.key;
+    kbd.sendReport(r);
+    delay(config::kLayoutSwitchDelayMs);
+}
+
 }  // namespace
 
 Id parse(const String& name) {
@@ -56,15 +81,74 @@ Id parse(const String& name) {
     return Id::Us;
 }
 
-size_t typeString(ble::HidKeyboard& kbd, Id layout_id, const String& text) {
+SwitchKey parseSwitchKey(const String& spec) {
+    SwitchKey out;
+    String s = spec;
+    s.toLowerCase();
+    s.trim();
+    if (s.isEmpty() || s == "none") return out;
+
+    // Split on '+' (also accept '-' so "ctrl-space" still parses).
+    s.replace('-', '+');
+    int start = 0;
+    while (start <= (int)s.length()) {
+        const int plus = s.indexOf('+', start);
+        String tok = (plus < 0) ? s.substring(start) : s.substring(start, plus);
+        start = (plus < 0) ? s.length() + 1 : plus + 1;
+        tok.trim();
+        if (tok.isEmpty()) continue;
+
+        if (tok == "ctrl" || tok == "control")          out.modifiers |= 0x01;
+        else if (tok == "shift")                        out.modifiers |= 0x02;
+        else if (tok == "alt" || tok == "opt" || tok == "option")
+                                                        out.modifiers |= 0x04;
+        else if (tok == "cmd" || tok == "win" || tok == "gui"
+              || tok == "meta" || tok == "super")       out.modifiers |= 0x08;
+        else                                            out.key = keyUsage(tok);
+    }
+    // A combo with no modifier can't be a layout-switch hotkey -> disabled.
+    if (out.modifiers == 0) return SwitchKey{};
+    return out;
+}
+
+size_t typeString(ble::HidKeyboard& kbd, Id layout_id,
+                  const SwitchKey& switchKey, const String& text) {
     size_t emitted = 0;
     const char* s = text.c_str();
     const size_t len = text.length();
     size_t i = 0;
 
+    // Mixed-script typing only applies to a Cyrillic host layout — for Us
+    // latin already types and Cyrillic is unmappable regardless.
+    const bool canSwitch = switchKey.enabled() && layout_id != Id::Us;
+    bool hostLatin = false;  // false = host on the Cyrillic layout
+
     while (i < len) {
         const uint32_t cp = decodeUtf8(s, len, i);
         if (cp == 0) continue;
+
+        // Toggle the host layout only at a letter that belongs to the other
+        // script — digits, spaces and punctuation are neutral and type
+        // correctly under whichever layout is currently active.
+        if (canSwitch) {
+            const bool isLatin =
+                (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
+            const bool isCyrillic = cp >= 0x0400 && cp <= 0x04FF;
+            if (isLatin && !hostLatin) {
+                sendSwitch(kbd, switchKey);
+                hostLatin = true;
+            } else if (isCyrillic && hostLatin) {
+                sendSwitch(kbd, switchKey);
+                hostLatin = false;
+            }
+        }
+
+        if (hostLatin) {
+            // Host is on its latin layout — every codepoint (letters and
+            // punctuation) is correct through the US ASCII map.
+            if (cp < 0x80 && kbd.sendAscii((char)cp)) ++emitted;
+            continue;
+        }
 
         // Consult the layout table first — for RU layouts it also maps
         // ASCII punctuation, which differs from US (the host has the
@@ -86,6 +170,9 @@ size_t typeString(ble::HidKeyboard& kbd, Id layout_id, const String& text) {
         }
         // Non-ASCII codepoints with no layout mapping are skipped.
     }
+
+    // Restore the host to the Cyrillic layout for the next dictation.
+    if (canSwitch && hostLatin) sendSwitch(kbd, switchKey);
     // Belt: emit a final all-keys-up frame so a dropped key-up earlier
     // can't leave the host auto-repeating the last character.
     kbd.sendReport(ble::HidReport{});

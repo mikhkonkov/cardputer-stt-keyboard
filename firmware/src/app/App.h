@@ -90,6 +90,9 @@ private:
     uint32_t escDownAt_ = 0;
     bool     escWasDown_ = false;
     int      settingsCursor_ = 0;
+
+    // Enter re-types the last transcript (recover from a wrong host layout).
+    bool     enterWasDown_ = false;
 };
 
 }  // namespace app

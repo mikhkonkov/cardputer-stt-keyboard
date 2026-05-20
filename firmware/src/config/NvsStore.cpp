@@ -26,6 +26,7 @@ UserConfig NvsStore::load() {
     out.pttKey    = g_prefs.getString(kNvsKeyPttKey,    kDefaultPttKey);
     out.language  = g_prefs.getString(kNvsKeyLanguage,  kDefaultLanguage);
     out.layout    = g_prefs.getString(kNvsKeyLayout,    kDefaultLayout);
+    out.switchKey = g_prefs.getString(kNvsKeySwitchKey,  kDefaultSwitchKey);
     g_prefs.end();
     return out;
 }
@@ -40,6 +41,7 @@ void NvsStore::save(const UserConfig& cfg) {
     g_prefs.putString(kNvsKeyPttKey,    cfg.pttKey);
     g_prefs.putString(kNvsKeyLanguage,  cfg.language);
     g_prefs.putString(kNvsKeyLayout,    cfg.layout);
+    g_prefs.putString(kNvsKeySwitchKey, cfg.switchKey);
     g_prefs.end();
 }
 

@@ -229,6 +229,23 @@ void App::tickIdle() {
         escWasDown_ = false;
     }
 
+    // Enter re-types the last transcript. If the host was on the wrong
+    // layout, the user deletes the garbled output and re-sends the same
+    // text without dictating again.
+    if (ks.enter) {
+        if (!enterWasDown_) {
+            enterWasDown_ = true;
+            if (kbd_.isConnected() && lastText_.length()) {
+                const layout::Id id = layout::parse(cfg_.layout);
+                const layout::SwitchKey sw =
+                    layout::parseSwitchKey(cfg_.switchKey);
+                layout::typeString(kbd_, id, sw, lastText_);
+            }
+        }
+    } else {
+        enterWasDown_ = false;
+    }
+
     if (pttHeld()) {
         if (!ensureRingAllocated()) {
             enter(State::Error);
@@ -338,7 +355,8 @@ void App::tickTranscriptShow() {
         typedThisCycle_ = true;
         if (kbd_.isConnected() && lastText_.length()) {
             const layout::Id id = layout::parse(cfg_.layout);
-            layout::typeString(kbd_, id, lastText_);
+            const layout::SwitchKey sw = layout::parseSwitchKey(cfg_.switchKey);
+            layout::typeString(kbd_, id, sw, lastText_);
         }
     }
     if (millis() - stateEnteredMs_ > config::kTranscriptShowMs) {
@@ -458,7 +476,9 @@ void App::renderIdle() {
                         config::kScreenHeight / 2);
     canvas_->setTextColor(ui::kDimColor);
     canvas_->setFont(&fonts::Font0);
-    canvas_->drawString(String("lang ") + cfg_.language,
+    String hint = String("lang ") + cfg_.language;
+    if (lastText_.length()) hint += "  |  Enter: resend";
+    canvas_->drawString(hint,
                         config::kScreenWidth / 2,
                         config::kScreenHeight - 12);
 }

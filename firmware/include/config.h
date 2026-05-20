@@ -64,6 +64,12 @@ inline constexpr bool    kHttpAllowInsecure     = true;
 // auto-repeating that key forever.
 inline constexpr uint32_t kBleInterCharDelayMs  = 20;  // between HID reports
 
+// Time the host needs to process a layout-switch hotkey before the next
+// keypress is interpreted under the new layout. Conservative — a too-short
+// delay types the first latin letter under the old Cyrillic layout
+// (observed: 150 ms dropped the first char of a run).
+inline constexpr uint32_t kLayoutSwitchDelayMs  = 400;
+
 // --- NVS keys (Preferences) --------------------------------------------
 
 inline constexpr const char* kNvsNamespace      = "cardstt";
@@ -75,6 +81,7 @@ inline constexpr const char* kNvsKeyBleName     = "ble_name";
 inline constexpr const char* kNvsKeyPttKey      = "ptt_key";
 inline constexpr const char* kNvsKeyLanguage    = "lang";
 inline constexpr const char* kNvsKeyLayout      = "layout";
+inline constexpr const char* kNvsKeySwitchKey   = "switch_key";
 
 // --- Defaults -----------------------------------------------------------
 
@@ -82,6 +89,9 @@ inline constexpr const char* kDefaultBleName    = "Cardputer STT Keyboard";
 inline constexpr const char* kDefaultPttKey     = " ";   // Space
 inline constexpr const char* kDefaultLanguage   = "ru";
 inline constexpr const char* kDefaultLayout     = "win"; // win | mac
+// Host RU<->US layout-switch hotkey. "none" disables mixed-script typing.
+// none | ctrl-space | alt-shift | ctrl-shift | win-space
+inline constexpr const char* kDefaultSwitchKey  = "none";
 inline constexpr const char* kApSsid            = "Cardputer-STT-Setup";
 
 // --- UI timings ---------------------------------------------------------
