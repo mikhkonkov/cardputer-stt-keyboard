@@ -58,6 +58,34 @@ Library versions are pinned in `platformio.ini`. Don't unpin without reason.
 - No emojis in source.
 - Comments only for non-obvious WHY.
 
+## Known limitations
+
+### Keyboard layout — mixed RU / latin text
+
+HID transmits physical key *positions*, not characters; the host's active
+keyboard layout decides the glyph. The firmware types Cyrillic by sending
+the US-QWERTY positions that the host's Russian layout maps to Cyrillic
+letters (`layout/ru_jcuken_*.cpp`), and ASCII punctuation through the same
+per-layout tables (punctuation positions differ between Windows JCUKEN and
+macOS "Russian" — see `ru_jcuken_mac.cpp`).
+
+Consequence: with the host on a Russian layout, **latin words inside a
+Russian sentence cannot be typed correctly** — a US `a` keycode produces
+`ф`, etc. A transcript like "это API запрос" types the `API` run as
+Cyrillic garbage.
+
+There is no clean fix: positional HID + a single fixed host layout can
+only reliably produce that layout's characters. The only workaround is to
+script a host layout-switch hotkey around each latin run — fragile
+(depends on the host's switch shortcut, the installed-layout cycle order,
+and switch-processing delays), so it is intentionally *not* implemented.
+Treat mixed-script output as a known limitation; dictate in one script.
+
+Each `sendReport` is paced by `config::kBleInterCharDelayMs` (≥ the BLE
+connection interval) on both key-down and key-up — a dropped key-up
+notification leaves the host auto-repeating that key. `typeString` also
+emits a final all-keys-up frame as a safety net.
+
 ## Build / flash
 
 | Target           | Effect                                          |
