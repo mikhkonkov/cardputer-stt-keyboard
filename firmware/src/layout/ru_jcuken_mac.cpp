@@ -1,8 +1,9 @@
 // ru_jcuken_mac.cpp — codepoint -> HID report mapping for the macOS
 // "Russian" (Apple) layout.
 //
-// Cyrillic letter positions are identical to Windows JCUKEN, so letters
-// delegate to lookupRuWin. Punctuation differs: the Apple layout puts
+// Cyrillic letter positions match Windows JCUKEN except ё/Ё (backslash key
+// here, backtick on Windows), so letters delegate to lookupRuWin after a
+// ё/Ё override. Punctuation differs: the Apple layout puts
 // comma and period on the SHIFTED number row (Shift+6 / Shift+7), whereas
 // Windows puts them on the `/` key. macOS "Russian – PC" matches Windows
 // instead — pick the "win" layout for that variant.
@@ -41,6 +42,19 @@ constexpr Map kMacPunct[] = {
 namespace layout {
 
 bool lookupRuMac(uint32_t cp, ble::HidReport& out) {
+    // macOS "Russian" puts ё/Ё on the backslash key (0x31); Windows JCUKEN
+    // puts them on backtick. Every other Cyrillic letter shares positions,
+    // so only ё/Ё need a macOS-specific override before delegating.
+    if (cp == 0x0451) {  // ё
+        out.modifiers = 0;
+        out.keys[0]   = 0x31;
+        return true;
+    }
+    if (cp == 0x0401) {  // Ё
+        out.modifiers = 0x02;
+        out.keys[0]   = 0x31;
+        return true;
+    }
     if (cp >= 0x80) {
         return lookupRuWin(cp, out);  // cyrillic letters share Windows keys
     }

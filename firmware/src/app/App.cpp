@@ -532,7 +532,9 @@ void App::renderTranscript() {
     renderHeader();
     canvas_->setTextColor(ui::kFgColor);
     canvas_->setTextDatum(middle_center);
-    canvas_->setFont(&fonts::Font2);
+    // efont has Cyrillic glyphs; Font2 is ASCII-only and renders the
+    // recognised Russian text as tofu squares.
+    canvas_->setFont(&fonts::efontJA_16);
     canvas_->drawString(lastText_.length() ? lastText_ : String("(empty)"),
                         config::kScreenWidth / 2,
                         config::kScreenHeight / 2);
