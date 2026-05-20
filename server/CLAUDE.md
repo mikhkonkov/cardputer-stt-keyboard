@@ -44,7 +44,7 @@ GET  /health       liveness, model_loaded, device
 GET  /info         model, device, version
 ```
 
-WAV must be PCM 16-bit mono 16 kHz, length 0.3–30 s. Anything else → 400.
+WAV must be PCM 16-bit mono 16 kHz, length 0.3–60 s. Anything else → 400.
 
 ## Hard rules
 

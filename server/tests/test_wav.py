@@ -20,7 +20,7 @@ def test_rejects_too_short(make_wav) -> None:
 
 def test_rejects_too_long(make_wav) -> None:
     with pytest.raises(WavValidationError, match="too long"):
-        validate_wav(make_wav(duration_s=31.0))
+        validate_wav(make_wav(duration_s=63.0))
 
 
 def test_rejects_wrong_rate(make_wav) -> None:

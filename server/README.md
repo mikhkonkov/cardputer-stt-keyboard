@@ -95,7 +95,7 @@ Headers:
     Authorization: Bearer <token>
 
 Body: multipart/form-data
-    audio:    WAV file (PCM 16-bit mono 16 kHz, 0.3–30 s)
+    audio:    WAV file (PCM 16-bit mono 16 kHz, 0.3–60 s)
     language: "ru" | "en" | "auto"     (optional; default "auto")
 
 Response 200:
