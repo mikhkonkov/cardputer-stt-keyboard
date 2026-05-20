@@ -86,10 +86,40 @@ Caveat — this assumes the host has **exactly two** layouts and the hotkey
 toggles between them; 3+ installed layouts break the round-trip. Default
 is `none` (mixed-script garbled); dictate in one script if unsure.
 
+Known issue — the layout switch is **unreliable**: sometimes the hotkey
+does not register and the firmware keeps typing the rest of the run under
+the old layout (wrong glyphs). The firmware sends the switch blind — it has
+no feedback on the host's active layout — so a dropped hotkey report or a
+too-short `kLayoutSwitchDelayMs` desyncs `typeString`'s `hostLatin` state
+from reality, and every later character of that run is garbled. Not fixed.
+
 Each `sendReport` is paced by `config::kBleInterCharDelayMs` (≥ the BLE
 connection interval) on both key-down and key-up — a dropped key-up
 notification leaves the host auto-repeating that key. `typeString` also
 emits a final all-keys-up frame as a safety net.
+
+### BLE HID typing speed — do not retry these
+
+Typing is slow (~40 ms/char: two reports, each paced by the 20 ms
+`kBleInterCharDelayMs`). Speeding it up was attempted and **every timing
+tweak failed** — they drop characters, mostly spaces, in clusters:
+
+- Lowering `kBleInterCharDelayMs` (20 -> 14 ms): dropped chars.
+- Requesting a fast BLE connection interval via `updateConnParams`
+  (7.5-15 ms): did not help; macOS grants its own interval.
+- Report coalescing (one report per char, next report's key-down doubles
+  as the previous key-up): dropped chars even at the safe 20 ms delay.
+
+Root cause is not report timing. The clustered drops point to ESP32-S3
+single-radio BLE/WiFi coexistence: the WiFi stack stays up after the POST,
+time-slicing the 2.4 GHz radio, so `notify()` silently drops reports in
+bursts. `notify()` returns `void` in NimBLE 1.4.2 — a failed send cannot
+be detected or retried. A real speedup needs the radio freed first
+(`esp_wifi_stop()` for the BLE-print phase, restart + reconnect before the
+next recording) before any timing tweak is safe. Untested; not done.
+
+The current `sendReport` press+release at 20 ms is the known-good baseline:
+slow but reliable. Do not re-apply the tweaks above without the radio fix.
 
 ## Build / flash
 

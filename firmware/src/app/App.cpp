@@ -5,6 +5,8 @@
 
 #include "app/App.h"
 
+#include <vector>
+
 #include <Arduino.h>
 #include <M5Cardputer.h>
 #include <NimBLEDevice.h>
@@ -353,6 +355,10 @@ void App::tickTranscriptShow() {
     // This serialises BLE TX after WiFi POST has fully completed.
     if (!typedThisCycle_) {
         typedThisCycle_ = true;
+        // typeString blocks for the whole BLE burst (~40 ms/char). Push the
+        // transcript to the display first so the recognised text shows
+        // immediately, not after typing finishes.
+        canvas_->pushSprite(0, 0);
         if (kbd_.isConnected() && lastText_.length()) {
             const layout::Id id = layout::parse(cfg_.layout);
             const layout::SwitchKey sw = layout::parseSwitchKey(cfg_.switchKey);
@@ -527,17 +533,88 @@ void App::renderUploading() {
                         config::kScreenHeight / 2);
 }
 
+// Greedily word-wrap UTF-8 text to fit maxW pixels at the current font.
+// A word longer than maxW is broken on UTF-8 character boundaries so a
+// single long token never overflows the screen.
+static std::vector<String> wrapText(M5Canvas* c, const String& text, int maxW) {
+    std::vector<String> lines;
+    String line;
+    int start = 0;
+    const int len = text.length();
+    while (start <= len) {
+        int sp = text.indexOf(' ', start);
+        if (sp < 0) sp = len;
+        String word = text.substring(start, sp);
+        start = sp + 1;
+        if (!word.length() && sp == len) break;
+
+        // Break an over-long word into chunks on UTF-8 boundaries.
+        while (c->textWidth(word) > maxW) {
+            String chunk;
+            int i = 0;
+            while (i < (int)word.length()) {
+                int j = i + 1;
+                while (j < (int)word.length() &&
+                       ((uint8_t)word[j] & 0xC0) == 0x80) {
+                    ++j;
+                }
+                if (c->textWidth(chunk + word.substring(i, j)) > maxW &&
+                    chunk.length()) {
+                    break;
+                }
+                chunk += word.substring(i, j);
+                i = j;
+            }
+            if (line.length()) { lines.push_back(line); line = ""; }
+            lines.push_back(chunk);
+            word = word.substring(i);
+        }
+
+        String cand = line.length() ? line + " " + word : word;
+        if (c->textWidth(cand) > maxW && line.length()) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = cand;
+        }
+    }
+    if (line.length()) lines.push_back(line);
+    return lines;
+}
+
 void App::renderTranscript() {
     canvas_->fillScreen(ui::kBgColor);
     renderHeader();
     canvas_->setTextColor(ui::kFgColor);
-    canvas_->setTextDatum(middle_center);
     // efont has Cyrillic glyphs; Font2 is ASCII-only and renders the
     // recognised Russian text as tofu squares.
     canvas_->setFont(&fonts::efontJA_16);
-    canvas_->drawString(lastText_.length() ? lastText_ : String("(empty)"),
-                        config::kScreenWidth / 2,
-                        config::kScreenHeight / 2);
+
+    if (!lastText_.length()) {
+        canvas_->setTextDatum(middle_center);
+        canvas_->drawString("(empty)",
+                            config::kScreenWidth / 2,
+                            config::kScreenHeight / 2);
+        return;
+    }
+
+    constexpr int kMarginX = 6;
+    constexpr int kLineH = 18;
+    constexpr int kTopY = 20;  // below the header
+    const int maxW = config::kScreenWidth - 2 * kMarginX;
+    std::vector<String> lines = wrapText(canvas_, lastText_, maxW);
+
+    // Cap to the visible area; show the last lines if the text is taller.
+    const int maxLines = (config::kScreenHeight - kTopY - 4) / kLineH;
+    int first = 0;
+    if ((int)lines.size() > maxLines) first = lines.size() - maxLines;
+
+    canvas_->setTextDatum(top_left);
+    int y = kTopY;
+    for (int i = first; i < (int)lines.size(); ++i) {
+        canvas_->drawString(lines[i], kMarginX, y);
+        y += kLineH;
+    }
 }
 
 void App::renderSettings() {

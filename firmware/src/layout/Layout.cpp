@@ -118,10 +118,30 @@ size_t typeString(ble::HidKeyboard& kbd, Id layout_id,
     const size_t len = text.length();
     size_t i = 0;
 
+    // Determine the script of the first letter. The switch logic assumes the
+    // host starts on the Cyrillic layout; if the text starts with a latin
+    // letter the host is already on its latin layout, so switching would
+    // garble the output. In that case type everything as latin and never
+    // switch.
+    bool startsLatin = false;
+    {
+        size_t p = 0;
+        while (p < len) {
+            const uint32_t cp = decodeUtf8(s, len, p);
+            if (cp == 0) continue;
+            const bool isLatin =
+                (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
+            const bool isCyrillic = cp >= 0x0400 && cp <= 0x04FF;
+            if (isLatin)   { startsLatin = true;  break; }
+            if (isCyrillic) { startsLatin = false; break; }
+        }
+    }
+
     // Mixed-script typing only applies to a Cyrillic host layout — for Us
     // latin already types and Cyrillic is unmappable regardless.
-    const bool canSwitch = switchKey.enabled() && layout_id != Id::Us;
-    bool hostLatin = false;  // false = host on the Cyrillic layout
+    const bool canSwitch =
+        switchKey.enabled() && layout_id != Id::Us && !startsLatin;
+    bool hostLatin = startsLatin;  // false = host on the Cyrillic layout
 
     while (i < len) {
         const uint32_t cp = decodeUtf8(s, len, i);
