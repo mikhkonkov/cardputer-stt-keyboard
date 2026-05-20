@@ -26,6 +26,10 @@ text field.
 Speech recognition runs entirely on your own machine (Apple Silicon, Metal-accelerated),
 so nothing leaves your network.
 
+| Idle — push-to-talk ready | After transcription |
+|---------------------------|---------------------|
+| ![Cardputer idle screen](docs/img/device-idle.png) | ![Cardputer with transcribed text](docs/img/device-transcribed.png) |
+
 ## Architecture
 
 ```
