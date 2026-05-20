@@ -77,10 +77,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         if state["transcriber"] is None:
-            state["transcriber"] = Transcriber(
+            real = Transcriber(
                 model_name=config.model,
                 vad_filter=config.vad_filter,
             )
+            real.warmup()
+            state["transcriber"] = real
         try:
             yield
         finally:

@@ -92,6 +92,23 @@ class Transcriber:
     def device(self) -> str:
         return self._device
 
+    def warmup(self) -> None:
+        """Run inference once on silence so the first real request is fast.
+
+        mlx-whisper compiles its Metal kernels lazily on the first call;
+        doing it at startup keeps cold-start latency off the user path.
+        """
+        started = time.perf_counter()
+        silence = np.zeros(SAMPLE_RATE, dtype=np.float32)
+        self._mlx.transcribe(
+            silence,
+            path_or_hf_repo=self._repo,
+            language="ru",
+            condition_on_previous_text=False,
+            temperature=0.0,
+        )
+        logger.info("Warmup done in %d ms", int((time.perf_counter() - started) * 1000))
+
     def transcribe(self, wav_bytes: bytes, language: str | None) -> TranscriptionResult:
         audio = _wav_bytes_to_float32(wav_bytes)
         audio_seconds = len(audio) / float(SAMPLE_RATE)
@@ -115,6 +132,10 @@ class Transcriber:
             audio,
             path_or_hf_repo=self._repo,
             language=language,
+            # Push-to-talk clips are independent; skip the prior-text decode
+            # pass and the low-confidence temperature fallback retries.
+            condition_on_previous_text=False,
+            temperature=0.0,
         )
         inference_seconds = time.perf_counter() - started
 

@@ -18,7 +18,9 @@ EXPECTED_RATE = 16000
 EXPECTED_CHANNELS = 1
 EXPECTED_SAMPLE_WIDTH = 2  # 16-bit
 MIN_DURATION_S = 0.3
-MAX_DURATION_S = 30.0
+# Firmware caps recording at 60 s (kAudioMaxClipMs) plus ~200 ms pre-roll,
+# so allow a small margin above 60 s before rejecting.
+MAX_DURATION_S = 62.0
 
 _STREAMING_PLACEHOLDER = 0xFFFFFFFF
 

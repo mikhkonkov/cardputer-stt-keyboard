@@ -42,6 +42,24 @@ See `tz.md` for the full spec (Russian).
 7. **Bilingual docs.** README.md root + each component README has ru and en
    sections.
 
+## Audio streaming protocol
+
+Audio is streamed firmware -> server over a **chunked HTTP/1.1 multipart POST**
+(`POST /transcribe`). No UDP, no WebSocket.
+
+- **Why HTTP over UDP:** push-to-talk STT needs full audio integrity (a lost
+  PCM chunk corrupts the transcript) and a request/response model (server
+  returns the recognised text). TCP gives reliable, ordered delivery for free;
+  HTTP carries Bearer auth and reuses the existing FastAPI server.
+- **Why streamed (chunked):** the board has no PSRAM and cannot buffer a 30 s
+  clip. `Transfer-Encoding: chunked` sends PCM as it is captured.
+- **Flow:** `SttClient::begin()` opens the request + multipart prelude +
+  streaming WAV header; `writePcm()` sends PCM as HTTP chunks; `finish()`
+  sends the multipart epilogue + `0\r\n\r\n` terminator.
+- **Streaming WAV header:** RIFF + `data` chunk sizes are written as
+  `0xFFFFFFFF` placeholders (length unknown up front). Server (`server/wav.py`)
+  walks RIFF chunks and recomputes real length from the byte count.
+
 ## Repo layout
 
 ```

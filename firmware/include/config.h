@@ -33,11 +33,11 @@ inline constexpr int     kAudioSampleRate = 16000;
 inline constexpr int     kAudioBitsPerSample = 16;
 inline constexpr int     kAudioChannels      = 1;
 inline constexpr int     kAudioPreRollMs     = 200;
-// Target 30 s for PSRAM-equipped boards. On PSRAM-less Cardputers the
+// Target 60 s for PSRAM-equipped boards. On PSRAM-less Cardputers the
 // RingBuffer allocator falls back to internal SRAM and App::begin halves
 // the requested size until it fits — yielding a few-seconds ring with
 // enough heap left for NimBLE pairing.
-inline constexpr int     kAudioMaxClipMs     = 30000;
+inline constexpr int     kAudioMaxClipMs     = 60000;
 inline constexpr int     kAudioMinClipMs     = 300;
 
 // Bytes needed for the worst-case ring buffer (PSRAM first, internal fallback).
@@ -50,7 +50,10 @@ inline constexpr size_t  kAudioRingBytes =
 // --- WiFi / HTTP --------------------------------------------------------
 
 inline constexpr uint32_t kWifiConnectTimeoutMs = 15000;
-inline constexpr uint32_t kHttpTimeoutMs        = 30000;
+// Must exceed the whole streaming POST: max clip recording + server
+// inference + network. A 60 s clip keeps the request open >60 s, so a
+// 30 s timeout would kill it mid-recording.
+inline constexpr uint32_t kHttpTimeoutMs        = 90000;
 
 // Insecure TLS on by default for self-signed local servers. Document as a
 // deliberate trade-off in docs/server-setup.md.
