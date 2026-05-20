@@ -32,7 +32,7 @@ def main() -> int:
     )
 
     app = create_app(cfg)
-    cm = announce(cfg.port, __version__) if cfg.mdns else _null_ctx()
+    cm = announce(cfg.port, __version__) if cfg.mdns else _NullCtx()
     with cm:
         uvicorn.run(
             app,
@@ -44,7 +44,7 @@ def main() -> int:
     return 0
 
 
-class _null_ctx:
+class _NullCtx:
     def __enter__(self):
         return None
 

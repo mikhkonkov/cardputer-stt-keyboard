@@ -61,9 +61,7 @@ class Transcriber:
         from mlx_whisper.load_models import load_model
 
         if model_name not in _MODEL_REPOS:
-            raise ValueError(
-                f"Unknown model '{model_name}'. Choices: {sorted(_MODEL_REPOS)}"
-            )
+            raise ValueError(f"Unknown model '{model_name}'. Choices: {sorted(_MODEL_REPOS)}")
         self._model_name = model_name
         self._repo = _MODEL_REPOS[model_name]
         self._device = "metal"
@@ -179,4 +177,4 @@ def _apply_vad(model, get_speech_timestamps, audio: np.ndarray) -> np.ndarray:
     timestamps = get_speech_timestamps(audio_t, model, sampling_rate=SAMPLE_RATE)
     if not timestamps:
         return np.empty(0, dtype=np.float32)
-    return np.concatenate([audio[ts["start"]: ts["end"]] for ts in timestamps])
+    return np.concatenate([audio[ts["start"] : ts["end"]] for ts in timestamps])

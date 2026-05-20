@@ -13,7 +13,7 @@ return the same 401 to avoid timing or schema fingerprinting.
 from __future__ import annotations
 
 import hmac
-from typing import Callable
+from collections.abc import Callable
 
 from fastapi import Header, HTTPException
 

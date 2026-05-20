@@ -40,9 +40,7 @@ def test_yaml_config(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("CARDPUTER_STT_TOKEN", raising=False)
     yml = tmp_path / "cfg.yaml"
     yml.write_text(
-        "model: base\n"
-        f"token: {'c' * 36}\n"
-        "port: 9100\n",
+        "model: base\n" f"token: {'c' * 36}\n" "port: 9100\n",
         encoding="utf-8",
     )
     cfg = load_config(["--config", str(yml)])

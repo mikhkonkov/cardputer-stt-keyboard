@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
@@ -109,9 +108,7 @@ def create_app(
 
     @app.get("/provision", response_class=HTMLResponse)
     def provision() -> HTMLResponse:
-        html = (Path(__file__).parent / "static" / "provision.html").read_text(
-            encoding="utf-8"
-        )
+        html = (Path(__file__).parent / "static" / "provision.html").read_text(encoding="utf-8")
         return HTMLResponse(content=html)
 
     @app.get("/health", response_model=HealthResponse)

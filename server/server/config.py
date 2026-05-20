@@ -14,13 +14,23 @@ from typing import Literal
 import yaml
 
 ModelName = Literal[
-    "tiny", "base", "small", "medium",
-    "large-v3", "large-v3-turbo", "large-v3-turbo-q4",
+    "tiny",
+    "base",
+    "small",
+    "medium",
+    "large-v3",
+    "large-v3-turbo",
+    "large-v3-turbo-q4",
 ]
 
 MODEL_CHOICES: list[str] = [
-    "tiny", "base", "small", "medium",
-    "large-v3", "large-v3-turbo", "large-v3-turbo-q4",
+    "tiny",
+    "base",
+    "small",
+    "medium",
+    "large-v3",
+    "large-v3-turbo",
+    "large-v3-turbo-q4",
 ]
 
 MIN_TOKEN_LEN = 32

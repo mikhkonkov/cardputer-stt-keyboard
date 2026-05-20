@@ -65,9 +65,7 @@ def parse_wav(data: bytes) -> bytes:
 
     if fmt is None or len(fmt) < 16:
         raise WavValidationError("Missing or truncated fmt chunk.")
-    audio_format, channels, rate, _byte_rate, _align, bits = struct.unpack(
-        "<HHIIHH", fmt
-    )
+    audio_format, channels, rate, _byte_rate, _align, bits = struct.unpack("<HHIIHH", fmt)
     if audio_format != 1:
         raise WavValidationError(f"Compressed WAV not supported: format {audio_format}.")
     if channels != EXPECTED_CHANNELS:
@@ -88,10 +86,6 @@ def validate_wav(data: bytes) -> None:
     pcm = parse_wav(data)
     duration = len(pcm) / EXPECTED_SAMPLE_WIDTH / EXPECTED_RATE
     if duration < MIN_DURATION_S:
-        raise WavValidationError(
-            f"Audio too short: {duration:.2f}s (min {MIN_DURATION_S}s)."
-        )
+        raise WavValidationError(f"Audio too short: {duration:.2f}s (min {MIN_DURATION_S}s).")
     if duration > MAX_DURATION_S:
-        raise WavValidationError(
-            f"Audio too long: {duration:.2f}s (max {MAX_DURATION_S}s)."
-        )
+        raise WavValidationError(f"Audio too long: {duration:.2f}s (max {MAX_DURATION_S}s).")
