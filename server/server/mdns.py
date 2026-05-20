@@ -51,8 +51,11 @@ def announce(port: int, version: str) -> Iterator[None]:
 
     zc = Zeroconf(ip_version=IPVersion.V4Only)
     try:
-        zc.register_service(info)
-        logger.info("mDNS announce: %s on port %d", service_name, port)
+        # allow_name_change: a stale cached registration (e.g. a prior
+        # process killed by SIGTERM, which skips the goodbye packet) would
+        # otherwise raise NonUniqueNameException. Let zeroconf append -2 etc.
+        zc.register_service(info, allow_name_change=True)
+        logger.info("mDNS announce: %s on port %d", info.name, port)
         yield
     finally:
         try:

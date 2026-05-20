@@ -146,7 +146,7 @@ Idle: `Idle → Recording → Uploading → Typing → Idle` (errors detour thro
 
 ---
 
-## Acceptance checklist (TZ § 9)
+## Acceptance checklist (SPEC § 9)
 
 - [ ] `make build` succeeds on a fresh checkout (toolchain downloads on first run).
 - [ ] Empty NVS → device shows Config AP screen with SSID/password.
@@ -164,7 +164,7 @@ Idle: `Idle → Recording → Uploading → Typing → Idle` (errors detour thro
 - **I2S pins**: see warning above.
 - **NimBLE coexistence**: WiFi-STA + BLE-NimBLE on ESP32-S3 is generally
   reliable but TX power may need to drop on weak power supplies; see
-  `tz.md` § 10.
+  `SPEC.md` § 10.
 - **Self-signed TLS** is accepted by default (`config::kHttpAllowInsecure`).
   Acceptable for a local LAN; flip the flag for stricter validation if you
   prepare a CA.

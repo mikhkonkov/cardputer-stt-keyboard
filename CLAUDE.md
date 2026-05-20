@@ -15,7 +15,7 @@ Two independent components:
 - `firmware/` — PlatformIO project, Arduino-ESP32, C++17.
 - `server/`   — Python 3.11+ on macOS / Apple Silicon, FastAPI + mlx-whisper.
 
-See `tz.md` for the full spec (Russian).
+See `SPEC.md` for the full spec (Russian).
 
 ## Stack
 
@@ -35,7 +35,7 @@ See `tz.md` for the full spec (Russian).
    `server/server/config.py` (server). Don't sprinkle magic numbers.
 3. **No emojis in source.** Comments only for non-obvious WHY.
 4. **WiFi TX and BLE TX never overlap.** State machine phases: record →
-   POST → recv → BLE print. See `tz.md` § 10.
+   POST → recv → BLE print. See `SPEC.md` § 10.
 5. **I2S pins come from M5Stack official docs, not guesses.** Cite the source
    in `firmware/include/config.h`.
 6. **Auth token is mandatory** end-to-end. ≥ 32 chars. Empty token = 401.
@@ -66,7 +66,7 @@ Audio is streamed firmware -> server over a **chunked HTTP/1.1 multipart POST**
 .
 ├── README.md                          # bilingual ru/en
 ├── CLAUDE.md                          # this file
-├── tz.md                              # full spec (ru)
+├── SPEC.md                            # full spec (ru)
 ├── docs/
 │   ├── architecture.md
 │   ├── flashing.md

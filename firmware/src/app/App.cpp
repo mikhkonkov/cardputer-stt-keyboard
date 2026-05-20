@@ -1,7 +1,7 @@
 // App.cpp — top-level state machine.
 //
 // Phases are strictly sequential to keep WiFi TX and BLE TX from overlapping
-// (tz.md § 10). Each tick() runs at most one transition + one render.
+// (SPEC.md § 10). Each tick() runs at most one transition + one render.
 
 #include "app/App.h"
 

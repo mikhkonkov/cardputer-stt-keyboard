@@ -42,7 +42,7 @@ Library versions are pinned in `platformio.ini`. Don't unpin without reason.
 1. **One concern per directory.** UI in `src/ui/`, BLE in `src/ble/`, etc.
 2. **No layer-jumping.** UI never references HTTP. Audio never references BLE.
 3. **Phases not parallel.** `app::App` state machine ensures WiFi TX and BLE
-   TX never overlap. See `tz.md` § 10.
+   TX never overlap. See `SPEC.md` § 10.
 4. **I2S pins from M5Stack docs only.** Cite source in `include/config.h`.
 5. **PSRAM mandatory.** 30 s @ 16 kHz × 16 bit mono = 960 KB. Allocate audio
    ring buffer in PSRAM (`ps_malloc`).

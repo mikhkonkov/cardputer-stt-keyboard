@@ -90,7 +90,7 @@ typed into the focused field.
 | [`docs/server-setup.md`](docs/server-setup.md)         | Установка сервера на macOS / Apple Silicon     |
 | [`docs/ru-layout.md`](docs/ru-layout.md)               | Таблицы HID-кодов для русской раскладки        |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md)   | Частые проблемы                                |
-| [`tz.md`](tz.md)                                       | Полное ТЗ (ru)                                 |
+| [`SPEC.md`](SPEC.md)                                   | Полное ТЗ (ru)                                 |
 
 ---
 

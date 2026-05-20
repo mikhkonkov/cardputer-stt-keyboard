@@ -1,7 +1,7 @@
 // State.h — top-level state machine values for the app.
 //
 // Phases are strictly sequential to keep WiFi TX and BLE TX from overlapping
-// (see tz.md § 10). The active state determines which subsystem holds the
+// (see SPEC.md § 10). The active state determines which subsystem holds the
 // radios.
 
 #pragma once

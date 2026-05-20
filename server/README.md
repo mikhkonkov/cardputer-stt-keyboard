@@ -176,7 +176,7 @@ tests don't need to download a Whisper model or have MLX installed.
 
 ## Service install (optional)
 
-The TZ flags these as optional / out-of-scope for v1, but example:
+The spec (`SPEC.md`) flags these as optional / out-of-scope for v1, but example:
 
 - **launchd** (macOS): a plist in `~/Library/LaunchAgents/` with
   `ProgramArguments` pointing at `.venv/bin/python -m server --token ...`.
