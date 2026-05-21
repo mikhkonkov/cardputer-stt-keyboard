@@ -26,3 +26,7 @@ server/*.egg-info/
 *.swp
 *~
 mcp.json
+
+# Env files
+server/.env
+.env
