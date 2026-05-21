@@ -10,7 +10,7 @@ SERVER_PY    := $(SERVER_DIR)/.venv/bin/python
 .DEFAULT_GOAL := help
 .PHONY: help \
         build flash upload monitor dev clean fullclean size erase rebuild tree \
-        srv-install srv-reinstall srv-test srv-lint srv-run srv-url
+        srv-install srv-reinstall srv-test srv-lint srv-run srv-url srv-rotate-token
 
 help:
 	@echo "Cardputer STT - root targets"
@@ -33,6 +33,7 @@ help:
 	@echo "  make srv-lint        Run ruff + black --check"
 	@echo "  make srv-run         Launch the STT server (needs CARDPUTER_STT_TOKEN)"
 	@echo "  make srv-url         Print provision / transcribe URLs + token"
+	@echo "  make srv-rotate-token  Generate a new token into server/.env"
 	@echo ""
 	@echo "Variables:"
 	@echo "  UPLOAD_PORT=/dev/cu.usbmodem101   override autodetect"
@@ -72,6 +73,22 @@ srv-run:
 	    exit 1; \
 	  fi; \
 	  cd $(SERVER_DIR) && CARDPUTER_STT_TOKEN="$$TOK" .venv/bin/python -m server --model $(MODEL)
+
+# Generate a fresh 24-byte (48 hex char) token and write it to
+# $(SERVER_DIR)/.env, replacing any existing CARDPUTER_STT_TOKEN line and
+# preserving other keys. .env is gitignored — the token must never be
+# committed. After running, re-provision the firmware with the new value.
+srv-rotate-token:
+	@TOK=$$(openssl rand -hex 24); \
+	  ENV_FILE=$(SERVER_DIR)/.env; \
+	  if [ -f "$$ENV_FILE" ]; then \
+	    grep -v '^CARDPUTER_STT_TOKEN=' "$$ENV_FILE" > "$$ENV_FILE.tmp" || true; \
+	    mv "$$ENV_FILE.tmp" "$$ENV_FILE"; \
+	  fi; \
+	  echo "CARDPUTER_STT_TOKEN=$$TOK" >> "$$ENV_FILE"; \
+	  echo "New token written to $$ENV_FILE"; \
+	  echo "  CARDPUTER_STT_TOKEN=$$TOK"; \
+	  echo "Re-provision the firmware with this value."
 
 # Print provisioning URL (localhost — Web Bluetooth needs a secure-context
 # origin) with the server URL + token pre-baked as query parameters, plus
